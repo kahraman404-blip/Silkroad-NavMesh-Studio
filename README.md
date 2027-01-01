@@ -63,7 +63,8 @@ dotnet run --project SilkroadNavMeshStudio.csproj
 4. **Haritadan başlangıç seç** ve haritaya tıkla.
 5. **Haritadan hedef seç** ve haritaya tıkla.
 6. **Rotayı hesapla ve test et**. Turuncu çizgi yürüyüşü, mor kesikli çizgi teleport geçişini gösterir.
-7. İstersen şehir döngüsü / satın alma / gitme adımlarını ekleyip senaryoyu doğrula ve JSON olarak kaydet.
+7. **Bot komut dosyası (.rbs) dışa aktar** ile OasisBot'un kullandığı move / teleport komut biçimini al.
+8. İstersen şehir döngüsü / satın alma / gitme adımlarını ekleyip senaryoyu doğrula ve JSON olarak kaydet.
 
 ## Önemli sınırlar
 
