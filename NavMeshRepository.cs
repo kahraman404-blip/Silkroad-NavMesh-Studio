@@ -228,6 +228,7 @@ internal sealed class NavMeshRepository
                 AddEdge(new NavEdge(edge.To, edge.From, "walk", null, null, [], cost));
             }
         }
+        }
 
         if (_nodes.Count == 0)
             throw new InvalidDataException("Region dosyalarında geçerli Nodes bulunamadı.");
