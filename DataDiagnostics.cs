@@ -6,7 +6,7 @@ internal static class DataDiagnostics
     {
         var lines = new List<string>();
         if (!repository.IsLoaded)
-            return ["[ERROR] Önce NavMesh verisini yükleyin."];
+            return ["[INFO] Yalnızca index yüklü. Graph denetimi için önce bir rota hesaplayın."];
 
         int walk = repository.Outgoing.Values.Sum(list => list.Count(e => e.Type == "walk"));
         int teleport = repository.Outgoing.Values.Sum(list => list.Count(e => e.Type == "teleport"));
