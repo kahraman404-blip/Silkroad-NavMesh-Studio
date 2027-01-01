@@ -3,6 +3,7 @@ namespace SilkroadNavMeshStudio;
 internal enum TestActionType
 {
     MoveTo,
+    VisitNpc,
     BuyItem,
     UseTeleport,
     Wait,
@@ -31,9 +32,15 @@ internal sealed record SimulationLog(DateTime Timestamp, string Level, string Me
 
 internal sealed class ScenarioSimulator
 {
-    public IReadOnlyList<SimulationLog> Validate(TestScenario scenario)
+    public IReadOnlyList<SimulationLog> Validate(
+        TestScenario scenario,
+        IReadOnlyDictionary<string, int>? startingInventory = null)
     {
         var log = new List<SimulationLog>();
+        var inventory = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        if (startingInventory is not null)
+            foreach (var pair in startingInventory) inventory[pair.Key] = Math.Max(0, pair.Value);
+
         if (scenario.Actions.Count == 0)
             log.Add(new(DateTime.Now, "WARN", "Senaryoda henüz işlem yok."));
 
@@ -44,24 +51,45 @@ internal sealed class ScenarioSimulator
             switch (action.Type)
             {
                 case TestActionType.MoveTo:
-                    log.Add(new(DateTime.Now, action.Target is null ? "ERROR" : "OK",
-                        prefix + (action.Target is null ? "Hedef koordinat eksik." : $"Hedef {action.Target.Region} / {action.Target.X:0} / {action.Target.Y:0}.")));
+                case TestActionType.VisitNpc:
+                    log.Add(new(DateTime.Now, action.Target is null ? "ERROR" : "PLAN",
+                        prefix + (action.Target is null
+                            ? "Hedef koordinat eksik."
+                            : $"{action.Name} · Region {action.Target.Region}, X {action.Target.X:0}, Y {action.Target.Y:0}; rota hesaplanacak.")));
                     break;
+
                 case TestActionType.BuyItem:
-                    bool valid = !string.IsNullOrWhiteSpace(action.ItemName) && action.Quantity > 0;
-                    log.Add(new(DateTime.Now, valid ? "OK" : "ERROR",
-                        prefix + (valid ? $"'{action.ItemName}' x{action.Quantity}; yalnızca eksikse: {action.OnlyIfMissing}." : "Ürün adı veya miktarı geçersiz.")));
+                {
+                    if (string.IsNullOrWhiteSpace(action.ItemName) || action.Quantity <= 0)
+                    {
+                        log.Add(new(DateTime.Now, "ERROR", prefix + "Ürün adı veya miktarı geçersiz."));
+                        break;
+                    }
+
+                    inventory.TryGetValue(action.ItemName, out int current);
+                    int missing = action.OnlyIfMissing ? Math.Max(0, action.Quantity - current) : action.Quantity;
+                    if (missing == 0)
+                    {
+                        log.Add(new(DateTime.Now, "SKIP", prefix + $"'{action.ItemName}' yeterli miktarda var ({current}/{action.Quantity}); NPC'ye gitmeye gerek yok."));
+                        break;
+                    }
+
+                    log.Add(new(DateTime.Now, "PLAN", prefix + $"'{action.ItemName}' için {missing} adet satın alma gerekiyor. NPC/mağaza eşlemesi tamamlanınca rota oluşturulacak."));
+                    inventory[action.ItemName] = action.OnlyIfMissing ? current + missing : current + action.Quantity;
                     break;
+                }
+
                 case TestActionType.UseTeleport:
-                    log.Add(new(DateTime.Now, action.Target is null ? "ERROR" : "INFO",
-                        prefix + (action.Target is null ? "Teleport hedefi seçilmemiş." : $"Hedef region {action.Target.Region}; bağlantı doğrulaması rota motorunda yapılacak.")));
+                    log.Add(new(DateTime.Now, action.Target is null ? "ERROR" : "PLAN",
+                        prefix + (action.Target is null ? "Teleport hedefi seçilmemiş." : $"Hedef region {action.Target.Region}; yönlü teleport bağlantısı aranacak.")));
                     break;
+
                 case TestActionType.Wait:
-                    log.Add(new(DateTime.Now, action.WaitMilliseconds >= 0 ? "OK" : "ERROR",
-                        prefix + $"Bekleme: {action.WaitMilliseconds} ms."));
+                    log.Add(new(DateTime.Now, "OK", prefix + $"Bekleme: {action.WaitMilliseconds} ms."));
                     break;
+
                 case TestActionType.CityLoop:
-                    log.Add(new(DateTime.Now, "INFO", prefix + "Şehir döngüsü kapsayıcı işlem; alt görevler sırayla yürütülecek."));
+                    log.Add(new(DateTime.Now, "PLAN", prefix + "Şehir döngüsü; alt görevler sırayla değerlendirilecek, gereksiz NPC ziyaretleri atlanacak."));
                     break;
             }
         }
