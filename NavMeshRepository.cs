@@ -127,7 +127,7 @@ internal sealed class NavMeshRepository
             foreach (var node in list)
             {
                 var point = ClosestPoint(target, node);
-                double d = Math.Hypot(target.X - point.X, target.Y - point.Y);
+                double d = Math.Sqrt(Math.Pow(target.X - point.X, 2) + Math.Pow(target.Y - point.Y, 2));
                 if (best is null || d < best.Distance)
                     best = new SnapResult(node, d, point);
             }
@@ -180,7 +180,7 @@ internal sealed class NavMeshRepository
             double length = dx * dx + dy * dy;
             double t = length > 0 ? Math.Clamp(((target.X - a.X) * dx + (target.Y - a.Y) * dy) / length, 0, 1) : 0;
             var p = new PointDto { X = a.X + t * dx, Y = a.Y + t * dy };
-            double d = Math.Hypot(target.X - p.X, target.Y - p.Y);
+            double d = Math.Sqrt(Math.Pow(target.X - p.X, 2) + Math.Pow(target.Y - p.Y, 2));
             if (d < bestDistance) { bestDistance = d; best = p; }
         }
         return best;
