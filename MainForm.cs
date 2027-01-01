@@ -11,57 +11,135 @@ internal sealed class MainForm : Form
     private readonly NumericUpDown[] _end = new NumericUpDown[4];
     private readonly Label _status = new();
     private readonly Label _stats = new();
+    private readonly ComboBox _actionType = new();
+    private readonly TextBox _actionName = new();
+    private readonly NumericUpDown _quantity = new();
+    private readonly CheckBox _onlyIfMissing = new();
+    private readonly NumericUpDown _waitMs = new();
+    private readonly ListBox _actions = new();
+    private readonly ListBox _testLog = new();
+    private readonly TestScenario _scenario = new();
     private RouteResult? _lastRoute;
+    private bool _pickStart;
 
     public MainForm()
     {
-        Text = "Silkroad NavMesh Studio";
-        Width = 1500; Height = 900; MinimumSize = new Size(1100, 700);
+        Text = "Silkroad NavMesh Studio · Test Laboratory";
+        Width = 1600;
+        Height = 960;
+        MinimumSize = new Size(1200, 760);
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Color.FromArgb(31, 36, 45);
+        BackColor = Color.FromArgb(25, 30, 38);
         ForeColor = Color.Gainsboro;
         BuildUi();
+        _map.MapPointSelected = OnMapPointSelected;
     }
 
     private void BuildUi()
     {
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = BackColor };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 350));
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, BackColor = BackColor };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 390));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
         Controls.Add(root);
 
-        var side = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(14), BackColor = Color.FromArgb(39, 45, 56) };
+        var side = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false,
+            AutoScroll = true, Padding = new Padding(14), BackColor = Color.FromArgb(35, 41, 51)
+        };
         root.Controls.Add(side, 0, 0);
         root.Controls.Add(_map, 1, 0);
 
-        AddLabel(side, "NAVMESH VERİSİ", 14, true);
-        _dataPath.Width = 300; _dataPath.Text = Path.Combine(AppContext.BaseDirectory, "Data", "NavData");
-        side.Controls.Add(_dataPath);
-        AddButton(side, "Klasör seç", ChooseFolder);
-        AddButton(side, "Veriyi yükle", async () => await LoadDataAsync());
+        var footer = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(18, 23, 30), Padding = new Padding(10, 4, 10, 2) };
+        _status.Dock = DockStyle.Fill;
+        _status.Text = "Hazır · Önce Data/NavData klasörünü yükleyin.";
+        _status.ForeColor = Color.LightSkyBlue;
+        footer.Controls.Add(_status);
+        root.Controls.Add(footer, 0, 1);
+        root.SetColumnSpan(footer, 2);
 
-        AddLabel(side, "BAŞLANGIÇ", 12, true);
+        AddLabel(side, "NAVMESH VERİSİ", 13, true);
+        _dataPath.Width = 340;
+        _dataPath.Text = Path.Combine(AppContext.BaseDirectory, "Data", "NavData");
+        side.Controls.Add(_dataPath);
+        AddButton(side, "NavData klasörünü seç", ChooseFolder);
+        AddButton(side, "VERİLERİ YÜKLE", async () => await LoadDataAsync(), true);
+        _stats.AutoSize = true;
+        _stats.MaximumSize = new Size(345, 0);
+        _stats.Text = "Henüz veri yüklenmedi.";
+        side.Controls.Add(_stats);
+
+        AddDivider(side);
+        AddLabel(side, "ROTA TESTİ", 13, true);
+        AddLabel(side, "Başlangıç · X / Y / Z / Region", 9);
         AddCoordinateInputs(side, _start);
-        AddLabel(side, "HEDEF", 12, true);
+        AddButton(side, "Haritadan başlangıç seç", () => StartPicking(true));
+        AddLabel(side, "Hedef · X / Y / Z / Region", 9);
         AddCoordinateInputs(side, _end);
-        AddButton(side, "ROTAYI HESAPLA", CalculateRoute, true);
-        AddButton(side, "JSON dışa aktar", ExportRoute);
+        AddButton(side, "Haritadan hedef seç", () => StartPicking(false));
+        AddButton(side, "ROTAYI HESAPLA VE TEST ET", CalculateRoute, true);
+        AddButton(side, "Rota JSON dışa aktar", ExportRoute);
         AddButton(side, "Haritayı sığdır", () => _map.Fit());
 
-        _stats.AutoSize = true; _stats.MaximumSize = new Size(310, 0); _stats.Margin = new Padding(3, 18, 3, 3);
-        side.Controls.Add(_stats);
-        _status.AutoSize = true; _status.MaximumSize = new Size(310, 0); _status.ForeColor = Color.LightSkyBlue;
-        side.Controls.Add(_status);
+        AddDivider(side);
+        AddLabel(side, "BOT GÖREV / ŞEHİR DÖNGÜSÜ TESTİ", 13, true);
+        _actionType.DropDownStyle = ComboBoxStyle.DropDownList;
+        _actionType.Width = 340;
+        _actionType.Items.AddRange(Enum.GetValues<TestActionType>().Select(x => x.ToString()).ToArray());
+        _actionType.SelectedIndex = 0;
+        side.Controls.Add(_actionType);
+        _actionName.Width = 340;
+        _actionName.PlaceholderText = "İşlem açıklaması / ürün adı";
+        side.Controls.Add(_actionName);
+        var quantityRow = new FlowLayoutPanel { Width = 340, Height = 32, WrapContents = false };
+        quantityRow.Controls.Add(new Label { Text = "Miktar", Width = 55, TextAlign = ContentAlignment.MiddleLeft });
+        _quantity.Minimum = 1; _quantity.Maximum = 9999; _quantity.Value = 1; _quantity.Width = 80;
+        quantityRow.Controls.Add(_quantity);
+        quantityRow.Controls.Add(new Label { Text = "Bekleme ms", Width = 85, TextAlign = ContentAlignment.MiddleCenter });
+        _waitMs.Minimum = 0; _waitMs.Maximum = 3600000; _waitMs.Increment = 100; _waitMs.Width = 100;
+        quantityRow.Controls.Add(_waitMs);
+        side.Controls.Add(quantityRow);
+        _onlyIfMissing.Text = "Ürün zaten varsa satın alma";
+        _onlyIfMissing.AutoSize = true;
+        _onlyIfMissing.Checked = true;
+        side.Controls.Add(_onlyIfMissing);
+        AddButton(side, "Görevi senaryoya ekle", AddScenarioAction);
+        _actions.Width = 340; _actions.Height = 125;
+        side.Controls.Add(_actions);
+        AddButton(side, "Seçili görevi sil", RemoveScenarioAction);
+        AddButton(side, "SENARYOYU DOĞRULA / SİMÜLE ET", ValidateScenario, true);
+        AddButton(side, "Senaryoyu JSON kaydet", ExportScenario);
+
+        AddDivider(side);
+        AddLabel(side, "TEST ÇIKTISI", 13, true);
+        _testLog.Width = 340;
+        _testLog.Height = 180;
+        side.Controls.Add(_testLog);
     }
 
     private static void AddLabel(Control parent, string text, int size, bool bold = false) =>
-        parent.Controls.Add(new Label { Text = text, AutoSize = true, Font = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular), ForeColor = Color.Gainsboro, Margin = new Padding(3, 12, 3, 5) });
+        parent.Controls.Add(new Label
+        {
+            Text = text, AutoSize = true,
+            Font = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular),
+            ForeColor = Color.Gainsboro, Margin = new Padding(3, 10, 3, 4)
+        });
+
+    private static void AddDivider(Control parent)
+    {
+        parent.Controls.Add(new Panel { Width = 345, Height = 1, BackColor = Color.FromArgb(75, 85, 100), Margin = new Padding(2, 10, 2, 3) });
+    }
 
     private static void AddButton(Control parent, string text, Action action, bool primary = false)
     {
-        var button = new Button { Text = text, Width = 300, Height = 38, FlatStyle = FlatStyle.Flat,
-            BackColor = primary ? Color.FromArgb(177, 103, 37) : Color.FromArgb(57, 67, 82),
-            ForeColor = Color.White, Margin = new Padding(2, 5, 2, 5) };
+        var button = new Button
+        {
+            Text = text, Width = 340, Height = 35, FlatStyle = FlatStyle.Flat,
+            BackColor = primary ? Color.FromArgb(155, 91, 38) : Color.FromArgb(53, 63, 78),
+            ForeColor = Color.White, Margin = new Padding(2, 4, 2, 4)
+        };
         button.FlatAppearance.BorderSize = 0;
         button.Click += (_, _) => action();
         parent.Controls.Add(button);
@@ -69,14 +147,20 @@ internal sealed class MainForm : Form
 
     private static void AddCoordinateInputs(Control parent, NumericUpDown[] values)
     {
-        var row = new FlowLayoutPanel { Width = 310, Height = 34, WrapContents = false, Margin = new Padding(0, 0, 0, 5) };
+        var row = new FlowLayoutPanel { Width = 350, Height = 32, WrapContents = false, Margin = new Padding(0, 0, 0, 4) };
         string[] labels = ["X", "Y", "Z", "Region"];
         for (int i = 0; i < 4; i++)
         {
-            var group = new FlowLayoutPanel { Width = i == 3 ? 95 : 68, Height = 32, WrapContents = false };
-            group.Controls.Add(new Label { Text = labels[i], Width = 23, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.Silver });
-            values[i] = new NumericUpDown { Width = i == 3 ? 68 : 44, Minimum = i == 3 ? 0 : -100000, Maximum = i == 3 ? 65535 : 100000, DecimalPlaces = i == 3 ? 0 : 2, Increment = i == 3 ? 1 : 10, BackColor = Color.FromArgb(25, 30, 38), ForeColor = Color.White };
-            group.Controls.Add(values[i]); row.Controls.Add(group);
+            var group = new FlowLayoutPanel { Width = i == 3 ? 105 : 75, Height = 30, WrapContents = false };
+            group.Controls.Add(new Label { Text = labels[i], Width = 27, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.Silver });
+            values[i] = new NumericUpDown
+            {
+                Width = i == 3 ? 75 : 48, Minimum = i == 3 ? 0 : -100000,
+                Maximum = i == 3 ? 65535 : 100000, DecimalPlaces = i == 3 ? 0 : 2,
+                Increment = i == 3 ? 1 : 10, BackColor = Color.FromArgb(22, 27, 34), ForeColor = Color.White
+            };
+            group.Controls.Add(values[i]);
+            row.Controls.Add(group);
         }
         parent.Controls.Add(row);
     }
@@ -96,44 +180,139 @@ internal sealed class MainForm : Form
             var progress = new Progress<string>(s => _status.Text = s);
             await _repository.LoadAsync(_dataPath.Text, progress);
             _map.SetData(_repository.Nodes);
-            _stats.Text = $"Yüklendi\nRegion: {_repository.RegionCount:N0}\nNode: {_repository.Nodes.Count:N0}\nEdge: {_repository.EdgeCount:N0}";
-            SetStatus("Veri hazır. Başlangıç ve hedef koordinatlarını girin.");
+            _stats.Text = $"VERİ HAZIR\nRegion: {_repository.RegionCount:N0}\nNode: {_repository.Nodes.Count:N0}\nEdge: {_repository.EdgeCount:N0}\n\nHaritadan başlangıç ve hedef seçebilirsiniz.";
+            SetStatus("NavMesh verisi yüklendi.");
         }
-        catch (Exception ex) { SetStatus("Yükleme hatası: " + ex.Message); }
+        catch (Exception ex) { SetStatus("Veri yükleme hatası: " + ex.Message); }
         finally { UseWaitCursor = false; }
     }
 
     private GameCoordinate ReadCoordinate(NumericUpDown[] values) =>
         new((double)values[0].Value, (double)values[1].Value, (double)values[2].Value, (int)values[3].Value);
 
+    private void WriteCoordinate(NumericUpDown[] values, GameCoordinate c)
+    {
+        values[0].Value = Clamp(c.X, values[0]);
+        values[1].Value = Clamp(c.Y, values[1]);
+        values[2].Value = Clamp(c.Z, values[2]);
+        values[3].Value = Clamp(c.Region, values[3]);
+    }
+
+    private static decimal Clamp(double value, NumericUpDown input) =>
+        Math.Clamp((decimal)value, input.Minimum, input.Maximum);
+
+    private void StartPicking(bool start)
+    {
+        _pickStart = start;
+        _map.PickingStart = start;
+        SetStatus(start ? "Haritada başlangıç noktasına tıklayın." : "Haritada hedef noktasına tıklayın.");
+        _map.Focus();
+        _map.Invalidate();
+    }
+
+    private void OnMapPointSelected(GameCoordinate coordinate)
+    {
+        if (_pickStart) WriteCoordinate(_start, coordinate);
+        else WriteCoordinate(_end, coordinate);
+        _map.SetEndpoints(ReadCoordinate(_start), ReadCoordinate(_end));
+        _map.PickingStart = false;
+        SetStatus($"Koordinat seçildi · Region {coordinate.Region} · X {coordinate.X:0} · Y {coordinate.Y:0}");
+    }
+
     private void CalculateRoute()
     {
         try
         {
             if (!_repository.IsLoaded) throw new InvalidOperationException("Önce NavMesh verisini yükleyin.");
-            _lastRoute = new RoutePlanner(_repository).Find(ReadCoordinate(_start), ReadCoordinate(_end));
+            var start = ReadCoordinate(_start);
+            var end = ReadCoordinate(_end);
+            _lastRoute = new RoutePlanner(_repository).Find(start, end);
+            _map.SetEndpoints(start, end);
             _map.SetRoute(_lastRoute.Edges);
-            _stats.Text = $"Rota bulundu\nDüğüm: {_lastRoute.Nodes.Count:N0}\nYürüme: {_lastRoute.WalkDistance:0.0}\nTeleport: {_lastRoute.TeleportCount}\nBaşlangıç snap: {_lastRoute.StartSnap:0.0}\nHedef snap: {_lastRoute.EndSnap:0.0}";
-            SetStatus("Rota hesaplandı.");
+            _stats.Text = $"ROTA HESAPLANDI\nDüğüm: {_lastRoute.Nodes.Count:N0}\nKenar: {_lastRoute.Edges.Count:N0}\nYürüme: {_lastRoute.WalkDistance:0.0}\nTeleport: {_lastRoute.TeleportCount}\nToplam maliyet: {_lastRoute.TotalCost:0.0}\nBaşlangıç snap: {_lastRoute.StartSnap:0.0}\nHedef snap: {_lastRoute.EndSnap:0.0}";
+            SetStatus("Rota bulundu ve harita üzerinde gösterildi.");
+            _testLog.Items.Add($"[ROUTE] {_lastRoute.Nodes.Count} node / {_lastRoute.TeleportCount} teleport / maliyet {_lastRoute.TotalCost:0.0}");
         }
-        catch (Exception ex) { _lastRoute = null; _map.SetRoute([]); SetStatus("Rota bulunamadı: " + ex.Message); }
+        catch (Exception ex)
+        {
+            _lastRoute = null;
+            _map.SetRoute([]);
+            SetStatus("Rota bulunamadı: " + ex.Message);
+            _testLog.Items.Add("[ROUTE ERROR] " + ex.Message);
+        }
+    }
+
+    private void AddScenarioAction()
+    {
+        if (!Enum.TryParse<TestActionType>(_actionType.SelectedItem?.ToString(), out var type)) return;
+        var action = new TestAction
+        {
+            Type = type,
+            Name = _actionName.Text.Trim(),
+            Target = type is TestActionType.MoveTo or TestActionType.UseTeleport ? ReadCoordinate(_end) : null,
+            ItemName = type == TestActionType.BuyItem ? _actionName.Text.Trim() : null,
+            Quantity = (int)_quantity.Value,
+            OnlyIfMissing = _onlyIfMissing.Checked,
+            WaitMilliseconds = (int)_waitMs.Value
+        };
+        if (type == TestActionType.CityLoop && string.IsNullOrWhiteSpace(action.Name))
+            action.Name = "Otomatik şehir döngüsü";
+        _scenario.Actions.Add(action);
+        RefreshActions();
+        SetStatus($"Senaryoya eklendi: {type}");
+    }
+
+    private void RemoveScenarioAction()
+    {
+        int index = _actions.SelectedIndex;
+        if (index < 0 || index >= _scenario.Actions.Count) return;
+        _scenario.Actions.RemoveAt(index);
+        RefreshActions();
+    }
+
+    private void RefreshActions()
+    {
+        _actions.Items.Clear();
+        for (int i = 0; i < _scenario.Actions.Count; i++)
+        {
+            var a = _scenario.Actions[i];
+            string detail = a.Type == TestActionType.BuyItem ? $"{a.ItemName} x{a.Quantity}" :
+                a.Target is not null ? $"Region {a.Target.Region}" : a.Name;
+            _actions.Items.Add($"{i + 1}. {a.Type} · {detail}");
+        }
+    }
+
+    private void ValidateScenario()
+    {
+        _testLog.Items.Clear();
+        foreach (var entry in new ScenarioSimulator().Validate(_scenario))
+            _testLog.Items.Add($"[{entry.Level}] {entry.Message}");
+        SetStatus("Senaryo doğrulama tamamlandı. Bu simülasyon gerçek oyun içi işlem yürütmez.");
     }
 
     private void ExportRoute()
     {
         if (_lastRoute is null) { SetStatus("Dışa aktarılacak rota yok."); return; }
-        using var dialog = new SaveFileDialog { Filter = "JSON dosyası|*.json", FileName = "route.json" };
+        using var dialog = new SaveFileDialog { Filter = "JSON dosyası|*.json", FileName = "route-test.json" };
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         var payload = new
         {
             Start = ReadCoordinate(_start), End = ReadCoordinate(_end),
-            WalkDistance = _lastRoute.WalkDistance, TeleportCount = _lastRoute.TeleportCount,
+            _lastRoute.WalkDistance, _lastRoute.TeleportCount, _lastRoute.TotalCost,
             SnapStart = _lastRoute.StartSnap, SnapEnd = _lastRoute.EndSnap,
             Points = _lastRoute.Nodes.Select(n => new { n.Id, n.Region, n.X, n.Y, n.Height }),
             Edges = _lastRoute.Edges.Select(e => new { e.From, e.To, e.Type, e.Npc, e.Dest, e.Cost })
         };
         File.WriteAllText(dialog.FileName, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
-        SetStatus("Rota JSON olarak kaydedildi.");
+        SetStatus("Rota test raporu JSON olarak kaydedildi.");
+    }
+
+    private void ExportScenario()
+    {
+        using var dialog = new SaveFileDialog { Filter = "JSON dosyası|*.json", FileName = "city-scenario.json" };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        File.WriteAllText(dialog.FileName, JsonSerializer.Serialize(_scenario, new JsonSerializerOptions { WriteIndented = true }));
+        SetStatus("Test senaryosu JSON olarak kaydedildi.");
     }
 
     private void SetStatus(string message) => _status.Text = message;
