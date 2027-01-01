@@ -19,6 +19,8 @@ internal sealed class NavMeshRepository
     public IReadOnlyDictionary<string, List<NavEdge>> Outgoing => _outgoing;
     public int EdgeCount { get; private set; }
     public int RegionCount { get; private set; }
+    public int TeleportLinkCount { get; private set; }
+    public int UnresolvedTeleportLinkCount { get; private set; }
     public bool IsLoaded => _nodes.Count > 0;
 
     public async Task LoadAsync(string root, IProgress<string>? progress = null, CancellationToken cancellationToken = default)
@@ -42,6 +44,8 @@ internal sealed class NavMeshRepository
         _byRegion.Clear();
         _regionLinks.Clear();
         EdgeCount = 0;
+        TeleportLinkCount = 0;
+        UnresolvedTeleportLinkCount = 0;
         RegionCount = index.Regions.Distinct().Count();
 
         foreach (var pair in index.Links)
@@ -106,8 +110,105 @@ internal sealed class NavMeshRepository
 
         if (_nodes.Count == 0)
             throw new InvalidDataException("Region dosyalarında geçerli Nodes bulunamadı.");
-        progress?.Report($"Tamamlandı · {_nodes.Count:N0} node · {EdgeCount:N0} edge");
+
+        LoadMediaTeleportLinks(root);
+        progress?.Report($"Tamamlandı · {_nodes.Count:N0} node · {EdgeCount:N0} edge · {TeleportLinkCount:N0} teleport link");
     }
+
+    private void LoadMediaTeleportLinks(string root)
+    {
+        string media = Path.Combine(root, "Media");
+        string teleportPath = Path.Combine(media, "teleports.json");
+        string linksPath = Path.Combine(media, "teleportlinks.json");
+        if (!File.Exists(teleportPath) || !File.Exists(linksPath)) return;
+
+        using var teleportDoc = JsonDocument.Parse(File.ReadAllText(teleportPath));
+        using var linksDoc = JsonDocument.Parse(File.ReadAllText(linksPath));
+        var points = new Dictionary<string, (int Group, int Id, int Region, string Code, string Npc, string Name, string NodeId)>(StringComparer.Ordinal);
+
+        foreach (var item in teleportDoc.RootElement.EnumerateArray())
+        {
+            int group = ReadInt(item, "group");
+            int id = ReadInt(item, "id");
+            int region = ReadInt(item, "region") & 65535;
+            if (id <= 0 || !_byRegion.ContainsKey(region)) continue;
+
+            // Media teleport coordinates are local X/Y plus height Z, matching the
+            // bot's RefTeleport.GetPosition() coordinate order.
+            var coordinate = new GameCoordinate(ReadDouble(item, "x"), ReadDouble(item, "y"), ReadDouble(item, "z"), region);
+            var nearest = FindNearestInRegion(coordinate, region);
+            if (nearest is null || nearest.Distance > 80.0) continue;
+
+            string code = ReadString(item, "code");
+            string npc = ReadString(item, "objectCode");
+            if (string.IsNullOrWhiteSpace(npc)) npc = code;
+            string name = ReadString(item, "name");
+            points[$"{group}:{id}"] = (group, id, region, code, npc, name, nearest.Node.Id);
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var link in linksDoc.RootElement.EnumerateArray())
+        {
+            int group = ReadInt(link, "group");
+            int sourceId = ReadInt(link, "sourceId");
+            int targetId = ReadInt(link, "targetId");
+            string sourceKey = $"{group}:{sourceId}";
+            string targetKey = $"{group}:{targetId}";
+            if (!points.TryGetValue(sourceKey, out var source) || !points.TryGetValue(targetKey, out var target))
+            {
+                UnresolvedTeleportLinkCount++;
+                continue;
+            }
+
+            string identity = $"{group}:{sourceId}>{targetId}";
+            if (!seen.Add(identity)) continue;
+
+            // Keep each directed (group, sourceId, targetId) link independently.
+            // Two gates at the same coordinates are not merged into one teleport.
+            var edge = new NavEdge(source.NodeId, target.NodeId, "teleport",
+                string.IsNullOrWhiteSpace(source.Npc) ? null : source.Npc,
+                target.Id, [], 35.0, group, source.Id, target.Id);
+            if (!_outgoing.TryGetValue(source.NodeId, out var outgoing))
+                _outgoing[source.NodeId] = outgoing = [];
+            outgoing.Add(edge);
+            EdgeCount++;
+            TeleportLinkCount++;
+        }
+    }
+
+    private SnapResult? FindNearestInRegion(GameCoordinate coordinate, int region)
+    {
+        if (!_byRegion.TryGetValue(region, out var nodes)) return null;
+        var target = ToWorld(coordinate);
+        SnapResult? best = null;
+        foreach (var node in nodes)
+        {
+            var point = ClosestPoint(target, node);
+            double distance = Math.Sqrt(Math.Pow(target.X - point.X, 2) + Math.Pow(target.Y - point.Y, 2));
+            if (best is null || distance < best.Distance)
+                best = new SnapResult(node, distance, point);
+        }
+        return best;
+    }
+
+    private static int ReadInt(JsonElement element, string name)
+    {
+        if (!element.TryGetProperty(name, out var value)) return 0;
+        if (value.ValueKind == JsonValueKind.Number) return value.GetInt32();
+        return int.TryParse(value.GetString(), out int result) ? result : 0;
+    }
+
+    private static double ReadDouble(JsonElement element, string name)
+    {
+        if (!element.TryGetProperty(name, out var value)) return 0;
+        if (value.ValueKind == JsonValueKind.Number) return value.GetDouble();
+        return double.TryParse(value.GetString(), System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out double result) ? result : 0;
+    }
+
+    private static string ReadString(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() ?? "" : "";
 
     public SnapResult FindNearest(GameCoordinate coordinate, double maxDistance = 30)
     {
