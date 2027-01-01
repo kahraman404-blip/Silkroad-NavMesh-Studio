@@ -17,8 +17,8 @@ internal static class MapProjection
     {
         double worldX = (point.Lng - 135.0) * 192.0;
         double worldY = (point.Lat - 91.0) * 192.0;
-        int sx = (int)Math.Round(worldX / 192.0 + 135.0, MidpointRounding.AwayFromZero);
-        int sy = (int)Math.Round(worldY / 192.0 + 92.0, MidpointRounding.AwayFromZero);
+        int sx = (int)Math.Floor(worldX / 192.0) + 135;
+        int sy = (int)Math.Floor(worldY / 192.0) + 92;
         int x = (int)Math.Round((worldX - (sx - 135) * 192.0) * 10.0, MidpointRounding.AwayFromZero);
         int y = (int)Math.Round((worldY - (sy - 92) * 192.0) * 10.0, MidpointRounding.AwayFromZero);
         if (x < 0) { sx--; x += 1920; }
