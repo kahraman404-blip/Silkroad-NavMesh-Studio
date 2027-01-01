@@ -102,6 +102,7 @@ internal sealed class NavMeshRepository
         _teleportMarkers.Clear();
         _objectMarkers.Clear();
         RegionCount = index.Regions.Distinct().Count();
+        IndexLoaded = true;
 
         foreach (var pair in index.Links)
         {
