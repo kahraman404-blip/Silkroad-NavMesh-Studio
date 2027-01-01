@@ -89,8 +89,20 @@ internal sealed class ScenarioSimulator
                     break;
 
                 case TestActionType.CityLoop:
-                    log.Add(new(DateTime.Now, "PLAN", prefix + "Şehir döngüsü; alt görevler sırayla değerlendirilecek, gereksiz NPC ziyaretleri atlanacak."));
+                {
+                    int needed = scenario.Actions
+                        .Where(x => x.Type == TestActionType.BuyItem && !string.IsNullOrWhiteSpace(x.ItemName))
+                        .Sum(x =>
+                        {
+                            inventory.TryGetValue(x.ItemName!, out int count);
+                            return x.OnlyIfMissing ? Math.Max(0, x.Quantity - count) : x.Quantity;
+                        });
+                    log.Add(new(DateTime.Now, needed == 0 ? "SKIP" : "PLAN",
+                        prefix + (needed == 0
+                            ? "Alışveriş ihtiyacı yok; mağaza NPC'sine gidilmeyecek."
+                            : $"Alışveriş için toplam {needed} adet ürün eksiği var; gerekli mağaza NPC'sine tek ziyaret planlanacak.")));
                     break;
+                }
             }
         }
 
