@@ -75,7 +75,7 @@ internal sealed class NavMeshRepository
         progress?.Report($"Index yüklendi · {RegionCount:N0} bölge tanımlı · NavMesh dosyaları henüz açılmadı.");
     }
 
-    public async Task LoadAsync(string root, IProgress<string>? progress = null, CancellationToken cancellationToken = default)
+    public async Task LoadAsync(string root, IProgress<string>? progress = null, CancellationToken cancellationToken = default, IReadOnlyCollection<int>? regionFilter = null)
     {
         if (!Directory.Exists(root))
             throw new DirectoryNotFoundException("NavData klasörü bulunamadı: " + root);
@@ -117,7 +117,13 @@ internal sealed class NavMeshRepository
 
         var pendingEdges = new List<EdgeDto>();
         int loadedRegions = 0;
-        foreach (int region in index.Regions.Distinct())
+        var regionsToLoad = index.Regions.Distinct()
+            .Where(region => regionFilter is null || regionFilter.Contains(region))
+            .ToArray();
+        if (regionsToLoad.Length == 0)
+            throw new InvalidOperationException("Index bağlantılarında yüklenebilir region bulunamadı.");
+
+        foreach (int region in regionsToLoad)
         {
             cancellationToken.ThrowIfCancellationRequested();
             string path = Path.Combine(regionsPath, region + ".json.gz");
@@ -151,7 +157,7 @@ internal sealed class NavMeshRepository
 
             if (data.Edges is not null) pendingEdges.AddRange(data.Edges);
             loadedRegions++;
-            progress?.Report($"Region {region} yüklendi ({loadedRegions}/{RegionCount}) · {_nodes.Count:N0} node");
+            progress?.Report($"Region {region} yüklendi ({loadedRegions}/{regionsToLoad.Length}) · {_nodes.Count:N0} node");
         }
 
         foreach (var edge in pendingEdges)
@@ -187,7 +193,99 @@ internal sealed class NavMeshRepository
             throw new InvalidDataException("Region dosyalarında geçerli Nodes bulunamadı.");
 
         LoadMediaTeleportLinks(root);
-        progress?.Report($"Tamamlandı · {_nodes.Count:N0} node · {EdgeCount:N0} edge · {TeleportLinkCount:N0} teleport link");
+        progress?.Report($"Tamamlandı · {regionsToLoad.Length}/{RegionCount} region · {_nodes.Count:N0} node · {EdgeCount:N0} edge · {TeleportLinkCount:N0} teleport link");
+    }
+
+
+    public async Task LoadForRouteAsync(string root, GameCoordinate start, GameCoordinate end,
+        IProgress<string>? progress = null, CancellationToken cancellationToken = default)
+    {
+        if (!IndexLoaded)
+            throw new InvalidOperationException("Önce index.json yüklenmeli.");
+
+        int startRegion = start.Region & 65535;
+        int endRegion = end.Region & 65535;
+        var allowed = new HashSet<int>();
+        var queue = new Queue<int>();
+        var previous = new Dictionary<int, int>();
+        queue.Enqueue(startRegion);
+        allowed.Add(startRegion);
+
+        // Index links describe region-to-region adjacency. Search only the
+        // region corridor between the selected endpoints, not every region in the index.
+        while (queue.Count > 0 && !allowed.Contains(endRegion))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            int current = queue.Dequeue();
+            if (_regionLinks.TryGetValue(current, out var nextRegions))
+            {
+                foreach (int next in nextRegions)
+                {
+                    int id = next & 65535;
+                    if (!allowed.Add(id)) continue;
+                    previous[id] = current;
+                    queue.Enqueue(id);
+                }
+            }
+            // Treat adjacency as undirected too; some packers emit one-way index links.
+            foreach (var pair in _regionLinks)
+            {
+                if (!pair.Value.Contains(current)) continue;
+                int id = pair.Key & 65535;
+                if (!allowed.Add(id)) continue;
+                previous[id] = current;
+                queue.Enqueue(id);
+            }
+        }
+
+        if (!allowed.Contains(endRegion))
+        {
+            // Keep endpoint neighborhoods available so the planner can provide a
+            // precise snap/route diagnostic if the index has no corridor entry.
+            allowed.Add(endRegion);
+        }
+        else
+        {
+            // Retain only the shortest corridor, not every explored branch.
+            var corridor = new HashSet<int> { endRegion };
+            int cursor = endRegion;
+            while (cursor != startRegion && previous.TryGetValue(cursor, out int parent))
+            {
+                corridor.Add(parent);
+                cursor = parent;
+            }
+            allowed = corridor;
+        }
+
+        AddEndpointNeighborhood(allowed, startRegion);
+        AddEndpointNeighborhood(allowed, endRegion);
+        var selected = allowed.Where(id => RegionExists(root, id)).ToArray();
+        progress?.Report($"Rota koridoru seçildi · {selected.Length}/{RegionCount} region okunacak.");
+        await LoadAsync(root, progress, cancellationToken, selected);
+    }
+
+    private void AddEndpointNeighborhood(HashSet<int> regions, int region)
+    {
+        if (region > 32767) return;
+        int sx = region & 255, sy = (region >> 8) & 255;
+        for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            int x = sx + dx, y = sy + dy;
+            if (x >= 0 && x <= 255 && y >= 0 && y <= 255)
+            {
+                int candidate = (y << 8) | x;
+                if (_regionLinks.ContainsKey(candidate) || _regionLinks.Values.Any(v => v.Contains(candidate)))
+                    regions.Add(candidate);
+            }
+        }
+    }
+
+    private static bool RegionExists(string root, int region)
+    {
+        string folder = Path.Combine(root, "Regions");
+        return File.Exists(Path.Combine(folder, region + ".json.gz")) ||
+               File.Exists(Path.Combine(folder, region + ".json"));
     }
 
     private static void LoadMarkers(string path, string kind, List<MapMarker> target)
