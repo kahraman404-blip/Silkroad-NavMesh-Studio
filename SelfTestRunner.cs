@@ -105,13 +105,15 @@ internal static class SelfTestRunner
             {
                 Actions =
                 [
+                    new TestAction { Type = TestActionType.CityLoop },
                     new TestAction { Type = TestActionType.BuyItem, ItemName = "HP Potion", Quantity = 10, OnlyIfMissing = true }
                 ]
             };
             var simulation = new ScenarioSimulator().Validate(scenario, new Dictionary<string, int> { ["HP Potion"] = 10 });
-            if (!simulation.Any(x => x.Level == "SKIP"))
-                throw new InvalidOperationException("Koşullu satın alma testi başarısız.");
-            results.Add("[PASS] Envanter yeterliyse gereksiz satın alma / NPC ziyareti atlanıyor.");
+            if (!simulation.Any(x => x.Level == "SKIP" && x.Message.Contains("mağaza NPC", StringComparison.OrdinalIgnoreCase)) ||
+                !simulation.Any(x => x.Level == "SKIP" && x.Message.Contains("NPC'ye gitmeye gerek yok", StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("Koşullu satın alma / şehir döngüsü testi başarısız.");
+            results.Add("[PASS] Envanter yeterliyse şehir döngüsü mağaza NPC'sini ziyaret etmiyor.");
 
             results.Add("[PASS] Tüm otomatik testler tamamlandı.");
             return results;
