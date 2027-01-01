@@ -12,8 +12,8 @@ internal static class DataDiagnostics
         int teleport = repository.Outgoing.Values.Sum(list => list.Count(e => e.Type == "teleport"));
         int nodesWithoutOutgoing = repository.Nodes.Keys.Count(id =>
             !repository.Outgoing.TryGetValue(id, out var list) || list.Count == 0);
-        int noIncoming = repository.Nodes.Keys.Count(id =>
-            !repository.Outgoing.Values.Any(list => list.Any(edge => edge.To == id)));
+        var incomingNodes = repository.Outgoing.Values.SelectMany(list => list).Select(edge => edge.To).ToHashSet(StringComparer.Ordinal);
+        int noIncoming = repository.Nodes.Keys.Count(id => !incomingNodes.Contains(id));
 
         lines.Add("[INFO] NavMesh yüklemesi tamamlandı.");
         lines.Add($"[INFO] Region: {repository.RegionCount:N0}");
