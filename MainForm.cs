@@ -317,14 +317,11 @@ internal sealed class MainForm : Form
             if (!_repository.IndexLoaded) throw new InvalidOperationException("Önce index.json dosyasını yükleyin.");
             var start = ReadCoordinate(_start);
             var end = ReadCoordinate(_end);
-            if (!_repository.IsLoaded)
-            {
-                UseWaitCursor = true;
-                SetStatus("NavMesh region verileri arka planda yükleniyor...");
-                var progress = new Progress<string>(message => _status.Text = message);
-                await Task.Run(async () => await _repository.LoadAsync(_dataPath.Text, progress));
-                _map.SetData(_repository.Nodes); // Rota çizimi için bellekte tutulur; polygon katmanı kapalıdır.
-            }
+            UseWaitCursor = true;
+            SetStatus("Yalnızca rota için gerekli region verileri arka planda yükleniyor...");
+            var progress = new Progress<string>(message => _status.Text = message);
+            await Task.Run(async () => await _repository.LoadForRouteAsync(_dataPath.Text, start, end, progress));
+            _map.SetData(_repository.Nodes); // Yalnızca seçilen rota koridorunun düğümleri belleğe alınır.
 
             var planner = new RoutePlanner(_repository)
             {
