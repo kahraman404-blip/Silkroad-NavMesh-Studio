@@ -42,6 +42,22 @@ internal static class MapProjection
         return new GameCoordinate(xLocal, yLocal, 0, region);
     }
 
+    public static GameCoordinate WorldToGame(PointDto world, double z, int fallbackRegion)
+    {
+        if ((fallbackRegion & 65535) > 32767)
+            return new GameCoordinate(world.X * 10.0, world.Y * 10.0, z, fallbackRegion & 65535);
+
+        int sx = (int)Math.Floor(world.X / 192.0 + 135.0);
+        int sy = (int)Math.Floor(world.Y / 192.0 + 92.0);
+        sx = Math.Clamp(sx, 0, 255);
+        sy = Math.Clamp(sy, 0, 255);
+        double x = (world.X - (sx - 135) * 192.0) * 10.0;
+        double y = (world.Y - (sy - 92) * 192.0) * 10.0;
+        if (Math.Abs(x) < 0.001) x = 0.001;
+        if (Math.Abs(y) < 0.001) y = 0.001;
+        return new GameCoordinate(x, y, z, (sy << 8) | sx);
+    }
+
     public static PointF ToPixel(MapPoint point, int zoom) =>
         new((float)(point.Lng * Math.Pow(2, zoom)), (float)(-point.Lat * Math.Pow(2, zoom)));
 
