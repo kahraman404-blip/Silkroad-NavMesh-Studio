@@ -261,7 +261,7 @@ internal sealed class MainForm : Form
             await _repository.LoadIndexAsync(_dataPath.Text, progress);
             _map.SetData(new Dictionary<string, NavNode>());
             _map.SetMarkers(_repository.NpcMarkers, _repository.TeleportMarkers, _repository.ObjectMarkers);
-            _stats.Text = $"VERİ HAZIR\nRegion: {_repository.RegionCount:N0}\nNode: {_repository.Nodes.Count:N0}\nEdge: {_repository.EdgeCount:N0}\nTeleport: {_repository.TeleportLinkCount:N0}\nNPC: {_repository.NpcMarkers.Count:N0}\n\nHaritadan başlangıç ve hedef seçebilirsiniz.";
+            _stats.Text = $"INDEX HAZIR\nRegion: {_repository.RegionCount:N0}\nNavMesh node/edge: henüz yüklenmedi\nNPC: {_repository.NpcMarkers.Count:N0}\nTeleport: {_repository.TeleportMarkers.Count:N0}\n\nNavMesh dosyaları rota hesaplanırken arka planda okunacak.";
             SetStatus("Index yüklendi. NavMesh dosyaları rota hesaplanana kadar kapalı.");
         }
         catch (Exception ex) { SetStatus("Veri yükleme hatası: " + ex.Message); }
