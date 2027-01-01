@@ -284,6 +284,8 @@ internal sealed class MapView : Control
             if (_dungeonRegion.HasValue)
             {
                 if ((from.Region & 65535) != _dungeonRegion.Value || (to.Region & 65535) != _dungeonRegion.Value) continue;
+                if (_dungeonRegion == 32769 &&
+                    (!IsSelectedDonwhangFloor(from.Height) || !IsSelectedDonwhangFloor(to.Height))) continue;
             }
             else if ((from.Region & 65535) > 32767 || (to.Region & 65535) > 32767) continue;
             var a = ToScreen(MapProjection.NodeToMap(from));
