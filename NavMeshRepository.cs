@@ -355,6 +355,21 @@ internal sealed class NavMeshRepository
         };
     }
 
+    public static GameCoordinate ToGameCoordinate(NavNode node)
+    {
+        int region = node.Region & 65535;
+        double z = node.Height * 10.0;
+        if (region > 32767)
+            return new GameCoordinate(node.X * 10.0, node.Y * 10.0, z, region);
+
+        int sx = region & 255, sy = (region >> 8) & 255;
+        double x = (node.X - (sx - 135) * 192.0) * 10.0;
+        double y = (node.Y - (sy - 92) * 192.0) * 10.0;
+        if (Math.Abs(x) < 0.001) x = 0.001;
+        if (Math.Abs(y) < 0.001) y = 0.001;
+        return new GameCoordinate(x, y, z, region);
+    }
+
     private static PointDto ClosestPoint(PointDto target, NavNode node)
     {
         var vertices = node.Vertices;
