@@ -29,6 +29,52 @@ internal sealed class NavMeshRepository
     public IReadOnlyList<MapMarker> ObjectMarkers => _objectMarkers;
     public bool IsLoaded => _nodes.Count > 0;
 
+    public bool IndexLoaded { get; private set; }
+
+    public async Task LoadIndexAsync(string root, IProgress<string>? progress = null, CancellationToken cancellationToken = default)
+    {
+        if (!Directory.Exists(root))
+            throw new DirectoryNotFoundException("NavData klasörü bulunamadı: " + root);
+
+        string indexPath = Path.Combine(root, "index.json");
+        if (!File.Exists(indexPath)) indexPath = Path.Combine(root, "Index.json");
+        if (!File.Exists(indexPath))
+            throw new FileNotFoundException("index.json / Index.json bulunamadı.", indexPath);
+
+        await using var indexStream = File.OpenRead(indexPath);
+        var index = await JsonSerializer.DeserializeAsync<IndexDto>(indexStream, JsonOptions, cancellationToken)
+            ?? throw new InvalidDataException("Index JSON okunamadı.");
+        if (index.Regions.Count == 0)
+            throw new InvalidDataException("Index.json içinde Regions listesi boş.");
+
+        _nodes.Clear();
+        _outgoing.Clear();
+        _byRegion.Clear();
+        _regionLinks.Clear();
+        EdgeCount = 0;
+        TeleportLinkCount = 0;
+        UnresolvedTeleportLinkCount = 0;
+        _npcMarkers.Clear();
+        _teleportMarkers.Clear();
+        _objectMarkers.Clear();
+        RegionCount = index.Regions.Distinct().Count();
+        IndexLoaded = true;
+
+        foreach (var pair in index.Links)
+        {
+            if (!int.TryParse(pair.Key, out int from)) continue;
+            if (!_regionLinks.TryGetValue(from, out var set)) _regionLinks[from] = set = [];
+            foreach (int to in pair.Value) set.Add(to);
+        }
+
+        string media = Path.Combine(root, "Media");
+        LoadMarkers(Path.Combine(media, "npcpositions.json"), "npc", _npcMarkers);
+        LoadMarkers(Path.Combine(media, "teleports.json"), "teleport", _teleportMarkers);
+        LoadMarkers(Path.Combine(media, "objectpositions.json"), "object", _objectMarkers);
+        IndexLoaded = true;
+        progress?.Report($"Index yüklendi · {RegionCount:N0} bölge tanımlı · NavMesh dosyaları henüz açılmadı.");
+    }
+
     public async Task LoadAsync(string root, IProgress<string>? progress = null, CancellationToken cancellationToken = default)
     {
         if (!Directory.Exists(root))
