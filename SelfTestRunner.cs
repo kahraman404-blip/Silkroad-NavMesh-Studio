@@ -83,6 +83,15 @@ internal static class SelfTestRunner
                 throw new InvalidOperationException("Harita / oyun koordinat dönüşümü testi başarısız.");
             results.Add("[PASS] Harita ↔ oyun koordinat dönüşümü.");
 
+            var dungeonCoordinate = new GameCoordinate(960, 960, 0, 32769);
+            var dungeonMap = MapProjection.CoordinateToMap(dungeonCoordinate);
+            var dungeonRoundTrip = MapProjection.MapToGame(dungeonMap, 32769, 0);
+            if (Math.Abs(dungeonRoundTrip.X - dungeonCoordinate.X) > 0.1 ||
+                Math.Abs(dungeonRoundTrip.Y - dungeonCoordinate.Y) > 0.1 ||
+                dungeonRoundTrip.Region != 32769)
+                throw new InvalidOperationException("Dungeon koordinat dönüşümü testi başarısız.");
+            results.Add("[PASS] Dungeon harita / oyun koordinat dönüşümü.");
+
             var scenario = new TestScenario
             {
                 Actions =
