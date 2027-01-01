@@ -7,12 +7,14 @@ internal sealed class NavMeshRepository
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        PropertyNameCaseInsensitive = true
+        PropertyNameCaseInsensitive = true,
+        NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString
     };
 
     private readonly Dictionary<string, NavNode> _nodes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<NavEdge>> _outgoing = new(StringComparer.Ordinal);
     private readonly Dictionary<int, List<NavNode>> _byRegion = [];
+    private readonly Dictionary<int, HashSet<int>> _regionLinks = [];
     public IReadOnlyDictionary<string, NavNode> Nodes => _nodes;
     public IReadOnlyDictionary<string, List<NavEdge>> Outgoing => _outgoing;
     public int EdgeCount { get; private set; }
@@ -21,32 +23,45 @@ internal sealed class NavMeshRepository
 
     public async Task LoadAsync(string root, IProgress<string>? progress = null, CancellationToken cancellationToken = default)
     {
+        if (!Directory.Exists(root))
+            throw new DirectoryNotFoundException("NavData klasörü bulunamadı: " + root);
+
         string indexPath = Path.Combine(root, "index.json");
-        if (!File.Exists(indexPath))
-            indexPath = Path.Combine(root, "Index.json");
+        if (!File.Exists(indexPath)) indexPath = Path.Combine(root, "Index.json");
         if (!File.Exists(indexPath))
             throw new FileNotFoundException("index.json / Index.json bulunamadı.", indexPath);
 
-        var index = JsonSerializer.Deserialize<IndexDto>(
-            await File.ReadAllTextAsync(indexPath, cancellationToken), JsonOptions)
+        await using var indexStream = File.OpenRead(indexPath);
+        var index = await JsonSerializer.DeserializeAsync<IndexDto>(indexStream, JsonOptions, cancellationToken)
             ?? throw new InvalidDataException("Index JSON okunamadı.");
         if (index.Regions.Count == 0)
-            throw new InvalidDataException("Index.json içinde Regions listesi yok.");
+            throw new InvalidDataException("Index.json içinde Regions listesi boş.");
 
         _nodes.Clear();
         _outgoing.Clear();
-        _pendingEdges.Clear();
         _byRegion.Clear();
+        _regionLinks.Clear();
         EdgeCount = 0;
-        RegionCount = index.Regions.Count;
+        RegionCount = index.Regions.Distinct().Count();
+
+        foreach (var pair in index.Links)
+        {
+            if (!int.TryParse(pair.Key, out int from)) continue;
+            if (!_regionLinks.TryGetValue(from, out var set)) _regionLinks[from] = set = [];
+            foreach (int to in pair.Value) set.Add(to);
+        }
 
         string regionsPath = Path.Combine(root, "Regions");
+        if (!Directory.Exists(regionsPath))
+            throw new DirectoryNotFoundException("Regions klasörü bulunamadı: " + regionsPath);
+
+        var pendingEdges = new List<EdgeDto>();
+        int loadedRegions = 0;
         foreach (int region in index.Regions.Distinct())
         {
             cancellationToken.ThrowIfCancellationRequested();
             string path = Path.Combine(regionsPath, region + ".json.gz");
-            if (!File.Exists(path))
-                path = Path.Combine(regionsPath, region + ".json");
+            if (!File.Exists(path)) path = Path.Combine(regionsPath, region + ".json");
             if (!File.Exists(path))
                 throw new FileNotFoundException($"Region dosyası bulunamadı: {region}.json.gz", path);
 
@@ -62,79 +77,72 @@ internal sealed class NavMeshRepository
                 var n = pair.Value;
                 if (!double.IsFinite(n.X) || !double.IsFinite(n.Y) || !double.IsFinite(n.Height))
                     continue;
-                int nodeRegion = n.Region == 0 ? region : n.Region & 65535;
+                int nodeRegion = (n.Region ?? region) & 65535;
+                var vertices = n.Vertices ?? [];
+                if (vertices.Any(v => !double.IsFinite(v.X) || !double.IsFinite(v.Y)))
+                    continue;
                 var node = new NavNode(pair.Key, nodeRegion, n.X, n.Y, n.Height,
-                    n.Kind ?? "terrain", n.Shape ?? "point", n.Vertices ?? []);
+                    n.Kind ?? "terrain", n.Shape ?? "point", vertices, n.Blockers);
                 _nodes[pair.Key] = node;
-                _outgoing[pair.Key] = [];
-                if (!_byRegion.TryGetValue(nodeRegion, out var list))
-                    _byRegion[nodeRegion] = list = [];
+                if (!_outgoing.ContainsKey(pair.Key)) _outgoing[pair.Key] = [];
+                if (!_byRegion.TryGetValue(nodeRegion, out var list)) _byRegion[nodeRegion] = list = [];
                 list.Add(node);
             }
 
-            foreach (var e in data.Edges.Values)
-            {
-                if (string.IsNullOrWhiteSpace(e.From) || string.IsNullOrWhiteSpace(e.To))
-                    continue;
-                if (!string.Equals(e.Type, "walk", StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(e.Type, "teleport", StringComparison.OrdinalIgnoreCase))
-                    continue;
-                // Edge bağlantıları tüm region düğümleri yüklendikten sonra eklenir.
-                _pendingEdges.Add(e);
-            }
-            progress?.Report($"Region {region} yüklendi ({_nodes.Count:N0} düğüm).");
+            if (data.Edges is not null) pendingEdges.AddRange(data.Edges);
+            loadedRegions++;
+            progress?.Report($"Region {region} yüklendi ({loadedRegions}/{RegionCount}) · {_nodes.Count:N0} node");
         }
 
-        foreach (var e in _pendingEdges)
+        foreach (var edge in pendingEdges)
         {
-            if (!_nodes.TryGetValue(e.From, out var from) || !_nodes.TryGetValue(e.To, out var to))
-                continue;
-            string type = e.Type.ToLowerInvariant();
-            double cost = type == "teleport" ? 1.0 : Distance(from, to);
-            _outgoing[e.From].Add(new NavEdge(e.From, e.To, type, e.Npc, e.Dest, e.Line ?? [], cost));
+            if (string.IsNullOrWhiteSpace(edge.From) || string.IsNullOrWhiteSpace(edge.To)) continue;
+            if (!_nodes.TryGetValue(edge.From, out var from) || !_nodes.TryGetValue(edge.To, out var to)) continue;
+            string type = string.Equals(edge.Type, "teleport", StringComparison.OrdinalIgnoreCase) ? "teleport" : "walk";
+            double cost = type == "teleport" ? 35.0 : Distance(from, to);
+            _outgoing[edge.From].Add(new NavEdge(edge.From, edge.To, type, edge.Npc, edge.Dest, edge.Line ?? [], cost));
             EdgeCount++;
         }
-        _pendingEdges.Clear();
+
         if (_nodes.Count == 0)
             throw new InvalidDataException("Region dosyalarında geçerli Nodes bulunamadı.");
+        progress?.Report($"Tamamlandı · {_nodes.Count:N0} node · {EdgeCount:N0} edge");
     }
-
-    private readonly List<EdgeDto> _pendingEdges = [];
 
     public SnapResult FindNearest(GameCoordinate coordinate, double maxDistance = 30)
     {
         var target = ToWorld(coordinate);
         int region = coordinate.Region & 65535;
         bool dungeon = region > 32767;
-        var candidates = new HashSet<int>();
-        if (dungeon) candidates.Add(region);
-        else
+        var candidates = new HashSet<int> { region };
+        if (!dungeon)
         {
             int sx = region & 255, sy = (region >> 8) & 255;
             for (int dy = -1; dy <= 1; dy++)
-                for (int dx = -1; dx <= 1; dx++)
-                {
-                    int x = sx + dx, y = sy + dy;
-                    if (x >= 0 && x <= 255 && y >= 0 && y <= 127)
-                        candidates.Add((y << 8) | x);
-                }
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                int x = sx + dx, y = sy + dy;
+                if (x >= 0 && x <= 255 && y >= 0 && y <= 255)
+                    candidates.Add((y << 8) | x);
+            }
+            if (_regionLinks.TryGetValue(region, out var linked))
+                foreach (int linkedRegion in linked) candidates.Add(linkedRegion & 65535);
         }
 
         SnapResult? best = null;
-        foreach (int rid in candidates)
+        foreach (int candidateRegion in candidates)
         {
-            if (!_byRegion.TryGetValue(rid, out var list)) continue;
+            if (!_byRegion.TryGetValue(candidateRegion, out var list)) continue;
             foreach (var node in list)
             {
                 var point = ClosestPoint(target, node);
                 double d = Math.Sqrt(Math.Pow(target.X - point.X, 2) + Math.Pow(target.Y - point.Y, 2));
-                if (best is null || d < best.Distance)
-                    best = new SnapResult(node, d, point);
+                if (best is null || d < best.Distance) best = new SnapResult(node, d, point);
             }
         }
         if (best is null || best.Distance > maxDistance)
             throw new InvalidOperationException(
-                $"Seçilen noktanın {maxDistance:0.#} birim yakınında NavMesh hücresi yok." +
+                $"Seçilen noktanın {maxDistance:0.#} birim yakınında yürünebilir NavMesh hücresi yok." +
                 (best is null ? "" : $" En yakın hücre: {best.Distance:0.0}."));
         return best;
     }
@@ -142,43 +150,40 @@ internal sealed class NavMeshRepository
     public static PointDto ToWorld(GameCoordinate c)
     {
         int region = c.Region & 65535;
-        double x = c.X / 10.0, y = c.Y / 10.0;
-        if (region > 32767) return new PointDto { X = x, Y = y };
+        if (region > 32767) return new PointDto { X = c.X / 10.0, Y = c.Y / 10.0 };
         int sx = region & 255, sy = (region >> 8) & 255;
-        return new PointDto { X = (sx - 135) * 192 + x, Y = (sy - 92) * 192 + y };
-    }
-
-    public static GameCoordinate ToGame(NavNode node)
-    {
-        int region = node.Region & 65535;
-        if (region > 32767)
-            return new GameCoordinate(node.X * 10, node.Y * 10, node.Height * 10, region);
-        int sx = region & 255, sy = (region >> 8) & 255;
-        return new GameCoordinate((node.X - (sx - 135) * 192) * 10,
-            (node.Y - (sy - 92) * 192) * 10, node.Height * 10, region);
+        return new PointDto
+        {
+            X = (sx - 135) * 192 + c.X / 10.0,
+            Y = (sy - 92) * 192 + c.Y / 10.0
+        };
     }
 
     private static PointDto ClosestPoint(PointDto target, NavNode node)
     {
-        var v = node.Vertices;
-        if (v.Count < 3) return new PointDto { X = node.X, Y = node.Y };
+        var vertices = node.Vertices;
+        if (vertices.Count < 3) return new PointDto { X = node.X, Y = node.Y };
+
         bool inside = false;
-        for (int i = 0, j = v.Count - 1; i < v.Count; j = i++)
+        for (int i = 0, j = vertices.Count - 1; i < vertices.Count; j = i++)
         {
-            var a = v[i]; var b = v[j];
+            var a = vertices[i]; var b = vertices[j];
             if ((a.Y > target.Y) != (b.Y > target.Y) &&
                 target.X < (b.X - a.X) * (target.Y - a.Y) / (b.Y - a.Y) + a.X)
                 inside = !inside;
         }
         if (inside) return new PointDto { X = target.X, Y = target.Y };
+
         PointDto best = new() { X = node.X, Y = node.Y };
         double bestDistance = double.PositiveInfinity;
-        for (int i = 0; i < v.Count; i++)
+        for (int i = 0; i < vertices.Count; i++)
         {
-            var a = v[i]; var b = v[(i + 1) % v.Count];
+            var a = vertices[i]; var b = vertices[(i + 1) % vertices.Count];
             double dx = b.X - a.X, dy = b.Y - a.Y;
             double length = dx * dx + dy * dy;
-            double t = length > 0 ? Math.Clamp(((target.X - a.X) * dx + (target.Y - a.Y) * dy) / length, 0, 1) : 0;
+            double t = length > 0
+                ? Math.Clamp(((target.X - a.X) * dx + (target.Y - a.Y) * dy) / length, 0, 1)
+                : 0;
             var p = new PointDto { X = a.X + t * dx, Y = a.Y + t * dy };
             double d = Math.Sqrt(Math.Pow(target.X - p.X, 2) + Math.Pow(target.Y - p.Y, 2));
             if (d < bestDistance) { bestDistance = d; best = p; }
