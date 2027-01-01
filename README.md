@@ -1,42 +1,69 @@
 # Silkroad NavMesh Studio
 
-Silkroad Online için OasisBot'tan bağımsız NavMesh inceleme ve rota test aracı.
+Silkroad Online için OasisBot'tan bağımsız NavMesh / hareket / şehir görevi test laboratuvarı.
 
-## Gereksinimler
-- Windows 10/11 x64
-- .NET 8 Desktop Runtime (geliştirme için .NET 8 SDK)
+## Şu anki özellikler
+
+- Silkroad dünya haritası: xSROMap tile düzeni ve koordinat dönüşümü
+- Haritayı sürükleyerek kaydırma, fare tekerleğiyle yakınlaştırma
+- Haritadan başlangıç ve hedef noktası seçme
+- NavMesh polygon katmanını harita üstünde gösterme
+- NPC, teleport ve object marker katmanları (ayrı ayrı açılıp kapatılabilir)
+- index.json / Index.json ve Regions/*.json.gz okuma
+- NavPacker biçimindeki Nodes sözlüğü ve Edges dizisini okuma
+- Walk bağlantılarını iki yönlü, teleport bağlantılarını yönlü tutma
+- Media/teleports.json + Media/teleportlinks.json üzerinden (group,id) kimlikli teleport grafı oluşturma
+- Botun çoklu başlangıç/hedef adayı kullanan Dijkstra yaklaşımıyla rota testi
+- 80 birim bağlantı mesafesi, 64 aday ve 100 birim teleport maliyetini bot davranışıyla eşleme
+- Rota raporu ve görev senaryosu JSON dışa aktarma
+- Veri / graph / koordinat dönüşümü tanılama
+- Şehir döngüsü, gitme, satın alma, teleport ve bekleme adımlarından test senaryosu oluşturma
 
 ## Veri klasörü
-Programın yanına aşağıdaki yapıyı yerleştirin:
 
-```
+Programın yanında veya istediğiniz bir dizinde aşağıdaki yapıyı kullanın:
+
+```text
 Data/
-  NavData/
-    index.json
-    Regions/
-      14660.json.gz
-      ...
-    Media/
-      npcpositions.json
-      teleports.json
-      teleportlinks.json
-      teleportbuildings.json
-      objectpositions.json
+└── NavData/
+    ├── index.json
+    ├── Regions/
+    │   ├── 14660.json.gz
+    │   └── ...
+    └── Media/
+        ├── npcpositions.json
+        ├── teleports.json
+        ├── teleportlinks.json
+        ├── teleportbuildings.json
+        └── objectpositions.json
 ```
 
-NavMesh dosyaları uygulamaya gömülmez ve GitHub deposuna yüklenmez.
+index.json içindeki Regions listesi ve links bölge komşuluk haritası desteklenir. Region dosyalarında Nodes object ve Edges array formatı beklenir. Veriler GitHub'a eklenmez.
 
 ## Çalıştırma
-Visual Studio ile `SilkroadNavMeshStudio.sln` açın veya proje klasöründe:
+
+- Windows 10/11 x64
+- .NET 8 SDK veya .NET 8 Desktop Runtime
+
+Visual Studio ile SilkroadNavMeshStudio.sln açın veya:
+
 ```powershell
 dotnet run --project SilkroadNavMeshStudio.csproj
 ```
 
-## İlk sürüm kapsamı
-- Index.json ve region başına GZip JSON yükleme
-- Region, X, Y, Z ile başlangıç/hedef belirleme
-- Walk ve teleport kenarlarını ayrı gösterme
-- Dijkstra ile rota arama ve JSON dışa aktarma
-- Yüklenen veri istatistikleri ve snap uzaklıkları
+## Test akışı
 
-> Not: İlk sürüm, web rota motorundaki region koordinat dönüşümünü ve graph şemasını esas alan bağımsız masaüstü test ortamıdır. Teleport giriş/çıkış hücrelerinin web motoruyla birebir portal eşlemesi sonraki doğrulama adımında tamamlanacaktır.
+1. Data/NavData klasörünü seçip **Verileri yükle**.
+2. **Veri / bağlantı denetimi** ile dosyaları, marker'ları, teleport bağlantılarını ve koordinat dönüşümünü kontrol et.
+3. **Haritadan başlangıç seç** ve haritaya tıkla.
+4. **Haritadan hedef seç** ve haritaya tıkla.
+5. **Rotayı hesapla ve test et**. Turuncu çizgi yürüyüşü, mor kesikli çizgi teleport geçişini gösterir.
+6. İstersen şehir döngüsü / satın alma / gitme adımlarını ekleyip senaryoyu doğrula ve JSON olarak kaydet.
+
+## Önemli sınırlar
+
+- Harita tile'ları internetten JellyBitz/xSROMap CDN adresinden alınır; çevrimdışı kullanım için tile cache / yerel tile paketi sonraki aşamada eklenebilir.
+- Dungeon katmanlarının ayrı tile setleri ve Z katı seçimi henüz tamamlanmadı.
+- Görev senaryosu şu an yapısal simülasyondur; oyun istemcisine bağlanıp NPC ile konuşmaz, eşya satın almaz veya gerçek karakter hareket ettirmez.
+- NPC hizmet türleri / mağaza envanteri ve alışveriş koşulları, botun mevcut veri/ayar yapısıyla eşleştirildikten sonra gerçek rota görevlerine bağlanacaktır.
+- Rota motoru botun mevcut multi-source Dijkstra ve teleport-link davranışını temel alır; web reposunun rota motoru kullanılmaz.
