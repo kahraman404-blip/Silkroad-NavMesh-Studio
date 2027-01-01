@@ -83,6 +83,12 @@ internal static class SelfTestRunner
                 throw new InvalidOperationException("Harita / oyun koordinat dönüşümü testi başarısız.");
             results.Add("[PASS] Harita ↔ oyun koordinat dönüşümü.");
 
+            var sectorEdgeMap = new MapPoint(91 + 50.0 / 192.0, 135 + 191.99 / 192.0);
+            var sectorEdge = MapProjection.MapToGame(sectorEdgeMap);
+            if ((sectorEdge.Region & 255) != 135 || sectorEdge.X != 1920)
+                throw new InvalidOperationException("Bölge sınırı koordinat dönüşümü testi başarısız.");
+            results.Add("[PASS] Bölge sınırı koordinat dönüşümü.");
+
             var dungeonCoordinate = new GameCoordinate(960, 960, 0, 32769);
             var dungeonMap = MapProjection.CoordinateToMap(dungeonCoordinate);
             var dungeonRoundTrip = MapProjection.MapToGame(dungeonMap, 32769, 0);
