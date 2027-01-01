@@ -14,6 +14,9 @@ internal sealed class MapView : Control
     private GameCoordinate? _start;
     private GameCoordinate? _end;
     private int _zoom = 2;
+    private int? _dungeonRegion;
+    private double _dungeonZ;
+    private string? _dungeonTileName;
     private PointF _offset;
     private bool _dragging;
     private Point _last;
@@ -47,6 +50,22 @@ internal sealed class MapView : Control
         Invalidate();
     }
 
+    public void SetWorldLayer()
+    {
+        _dungeonRegion = null;
+        _dungeonZ = 0;
+        _dungeonTileName = null;
+        Fit();
+    }
+
+    public void SetDungeonLayer(int region, double z, string tileName)
+    {
+        _dungeonRegion = region & 65535;
+        _dungeonZ = z;
+        _dungeonTileName = tileName;
+        Fit();
+    }
+
     public void SetMarkers(IReadOnlyList<MapMarker> npcs, IReadOnlyList<MapMarker> teleports, IReadOnlyList<MapMarker> objects)
     {
         _npcMarkers = npcs;
@@ -65,8 +84,35 @@ internal sealed class MapView : Control
     public void Fit()
     {
         if (Width < 10 || Height < 10) return;
-        _zoom = Math.Clamp((int)Math.Floor(Math.Log2(Math.Max(1, Math.Min(Width, Height) / 256.0))), 0, 8);
-        var center = MapProjection.ToPixel(new MapPoint(91, 135), _zoom);
+
+        MapPoint centerPoint;
+        if (_dungeonRegion.HasValue)
+        {
+            var points = _nodes.Values
+                .Where(node => (node.Region & 65535) == _dungeonRegion.Value)
+                .Select(MapProjection.NodeToMap)
+                .ToArray();
+            if (points.Length > 0)
+            {
+                double minLat = points.Min(point => point.Lat), maxLat = points.Max(point => point.Lat);
+                double minLng = points.Min(point => point.Lng), maxLng = points.Max(point => point.Lng);
+                centerPoint = new MapPoint((minLat + maxLat) / 2, (minLng + maxLng) / 2);
+                double span = Math.Max(0.02, Math.Max(maxLat - minLat, maxLng - minLng));
+                _zoom = Math.Clamp((int)Math.Floor(Math.Log2(Math.Min(Width, Height) / span)), 0, 9);
+            }
+            else
+            {
+                centerPoint = new MapPoint(127.5, 128.5);
+                _zoom = 8;
+            }
+        }
+        else
+        {
+            centerPoint = new MapPoint(91, 135);
+            _zoom = Math.Clamp((int)Math.Floor(Math.Log2(Math.Max(1, Math.Min(Width, Height) / 256.0))), 0, 8);
+        }
+
+        var center = MapProjection.ToPixel(centerPoint, _zoom);
         _offset = new PointF(Width / 2f - center.X, Height / 2f - center.Y);
         _fitted = true;
         Invalidate();
@@ -131,7 +177,7 @@ internal sealed class MapView : Control
         Capture = false;
         if (e.Button == MouseButtons.Left && !_moved && MapPointSelected is not null)
         {
-            try { MapPointSelected(MapProjection.MapToGame(FromScreen(e.Location))); }
+            try { MapPointSelected(MapProjection.MapToGame(FromScreen(e.Location), _dungeonRegion, _dungeonZ)); }
             catch { }
         }
     }
@@ -168,7 +214,7 @@ internal sealed class MapView : Control
         for (int tileY = minTileY; tileY <= maxTileY; tileY++)
         {
             var rect = new RectangleF(x * 256 + _offset.X, tileY * 256 + _offset.Y, 256, 256);
-            var tile = _tileCache.Get(_zoom, x, -tileY, Invalidate);
+            var tile = _tileCache.Get(_zoom, x, -tileY, _dungeonTileName, Invalidate);
             if (tile is not null) g.DrawImage(tile, rect);
             else
             {
@@ -190,7 +236,7 @@ internal sealed class MapView : Control
             if (node.Vertices.Count < 3) continue;
             var center = ToScreen(MapProjection.NodeToMap(node));
             if (center.X < -180 || center.X > Width + 180 || center.Y < -180 || center.Y > Height + 180) continue;
-            var points = node.Vertices.Select(v => ToScreen(new MapPoint(91 + v.Y / 192.0, 135 + v.X / 192.0))).ToArray();
+            var points = node.Vertices.Select(v => ToScreen(MapProjection.VertexToMap(node.Region, v))).ToArray();
             if (points.Length < 3) continue;
             var bounds = Bounds(points);
             if (!ClientRectangle.IntersectsWith(Rectangle.Ceiling(bounds))) continue;
@@ -206,9 +252,13 @@ internal sealed class MapView : Control
         using var outline = new Pen(Color.FromArgb(210, 15, 20, 27), 1);
         foreach (var marker in markers)
         {
-            if ((marker.Coordinate.Region & 65535) > 32767) continue;
-            var world = NavMeshRepository.ToWorld(marker.Coordinate);
-            var p = ToScreen(new MapPoint(91 + world.Y / 192.0, 135 + world.X / 192.0));
+            bool markerIsDungeon = (marker.Coordinate.Region & 65535) > 32767;
+            if (_dungeonRegion.HasValue)
+            {
+                if (!markerIsDungeon || (marker.Coordinate.Region & 65535) != _dungeonRegion.Value) continue;
+            }
+            else if (markerIsDungeon) continue;
+            var p = ToScreen(MapProjection.CoordinateToMap(marker.Coordinate));
             if (p.X < -20 || p.X > Width + 20 || p.Y < -20 || p.Y > Height + 20) continue;
             g.FillEllipse(brush, p.X - radius, p.Y - radius, radius * 2, radius * 2);
             g.DrawEllipse(outline, p.X - radius, p.Y - radius, radius * 2, radius * 2);
@@ -239,9 +289,9 @@ internal sealed class MapView : Control
     private void DrawPoint(Graphics g, GameCoordinate? coordinate, Color color, string label)
     {
         if (coordinate is null) return;
-        var world = NavMeshRepository.ToWorld(coordinate);
-        var map = new MapPoint(91 + world.Y / 192.0, 135 + world.X / 192.0);
-        var p = ToScreen(map);
+        if (_dungeonRegion.HasValue && (coordinate.Region & 65535) != _dungeonRegion.Value) return;
+        if (!_dungeonRegion.HasValue && (coordinate.Region & 65535) > 32767) return;
+        var p = ToScreen(MapProjection.CoordinateToMap(coordinate));
         using var brush = new SolidBrush(color);
         using var pen = new Pen(Color.White, 2);
         g.FillEllipse(brush, p.X - 7, p.Y - 7, 14, 14);
