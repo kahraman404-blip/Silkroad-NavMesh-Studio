@@ -20,6 +20,8 @@ internal sealed class MainForm : Form
     private readonly ListBox _testLog = new();
     private readonly TestScenario _scenario = new();
     private RouteResult? _lastRoute;
+    private GameCoordinate? _selectedStart;
+    private GameCoordinate? _selectedEnd;
     private bool _pickStart;
 
     public MainForm()
@@ -216,6 +218,7 @@ internal sealed class MainForm : Form
     {
         _pickStart = start;
         _map.PickingStart = start;
+        _map.PickingTarget = !start;
         SetStatus(start ? "Haritada başlangıç noktasına tıklayın." : "Haritada hedef noktasına tıklayın.");
         _map.Focus();
         _map.Invalidate();
@@ -223,10 +226,19 @@ internal sealed class MainForm : Form
 
     private void OnMapPointSelected(GameCoordinate coordinate)
     {
-        if (_pickStart) WriteCoordinate(_start, coordinate);
-        else WriteCoordinate(_end, coordinate);
-        _map.SetEndpoints(ReadCoordinate(_start), ReadCoordinate(_end));
+        if (_pickStart)
+        {
+            WriteCoordinate(_start, coordinate);
+            _selectedStart = coordinate;
+        }
+        else
+        {
+            WriteCoordinate(_end, coordinate);
+            _selectedEnd = coordinate;
+        }
+        _map.SetEndpoints(_selectedStart, _selectedEnd);
         _map.PickingStart = false;
+        _map.PickingTarget = false;
         SetStatus($"Koordinat seçildi · Region {coordinate.Region} · X {coordinate.X:0} · Y {coordinate.Y:0}");
     }
 
