@@ -238,6 +238,7 @@ internal sealed class MapView : Control
                 if ((node.Region & 65535) != _dungeonRegion.Value) continue;
             }
             else if ((node.Region & 65535) > 32767) continue;
+            if (_dungeonRegion == 32769 && !IsSelectedDonwhangFloor(node.Height)) continue;
             if (node.Vertices.Count < 3) continue;
             var center = ToScreen(MapProjection.NodeToMap(node));
             if (center.X < -180 || center.X > Width + 180 || center.Y < -180 || center.Y > Height + 180) continue;
@@ -261,6 +262,7 @@ internal sealed class MapView : Control
             if (_dungeonRegion.HasValue)
             {
                 if (!markerIsDungeon || (marker.Coordinate.Region & 65535) != _dungeonRegion.Value) continue;
+                if (_dungeonRegion == 32769 && !IsSelectedDonwhangFloor(marker.Coordinate.Z)) continue;
             }
             else if (markerIsDungeon) continue;
             var p = ToScreen(MapProjection.CoordinateToMap(marker.Coordinate));
@@ -300,6 +302,7 @@ internal sealed class MapView : Control
     {
         if (coordinate is null) return;
         if (_dungeonRegion.HasValue && (coordinate.Region & 65535) != _dungeonRegion.Value) return;
+        if (_dungeonRegion == 32769 && !IsSelectedDonwhangFloor(coordinate.Z)) return;
         if (!_dungeonRegion.HasValue && (coordinate.Region & 65535) > 32767) return;
         var p = ToScreen(MapProjection.CoordinateToMap(coordinate));
         using var brush = new SolidBrush(color);
@@ -307,6 +310,13 @@ internal sealed class MapView : Control
         g.FillEllipse(brush, p.X - 7, p.Y - 7, 14, 14);
         g.DrawEllipse(pen, p.X - 7, p.Y - 7, 14, 14);
         TextRenderer.DrawText(g, label, Font, new Point((int)p.X + 10, (int)p.Y - 9), color);
+    }
+
+    private bool IsSelectedDonwhangFloor(double height)
+    {
+        double lower = _dungeonZ;
+        double upper = lower + 115;
+        return height >= lower && (_dungeonZ >= 345 || height < upper);
     }
 
     private static RectangleF Bounds(PointF[] points)
