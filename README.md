@@ -10,7 +10,8 @@ Silkroad Online için OasisBot'tan bağımsız NavMesh / hareket / şehir görev
 - Haritadan başlangıç ve hedef noktası seçme
 - NavMesh polygon katmanını harita üstünde gösterme
 - NPC, teleport ve object marker katmanları (ayrı ayrı açılıp kapatılabilir)
-- index.json / Index.json ve Regions/*.json.gz okuma
+- Açılışta yalnızca index.json / Index.json yükleme; Region NavMesh verilerini rota hesaplanana kadar belleğe almama
+- Rota hesaplanırken Regions/*.json.gz dosyalarını arka planda yükleme ve sonraki rotalar için bellekte tutma
 - NavPacker biçimindeki Nodes sözlüğü ve Edges dizisini okuma
 - Walk bağlantılarını iki yönlü, teleport bağlantılarını yönlü tutma
 - Media/teleports.json + Media/teleportlinks.json üzerinden (group,id) kimlikli teleport grafı oluşturma
@@ -57,12 +58,12 @@ dotnet run --project SilkroadNavMeshStudio.csproj
 
 ## Test akışı
 
-1. Data/NavData klasörünü seçip **Verileri yükle**.
+1. Data/NavData klasörünü seçip **Verileri yükle**. Bu aşamada yalnızca index.json ve harita marker dosyaları okunur; NavMesh polygon/node verileri ekrana çizilmez.
 2. **Otomatik sistem testleri** ile uygulamanın GZip okuyucu, rota algoritması, teleport yönü ve koordinat dönüşümü testlerini çalıştır.
 3. **Veri / bağlantı denetimi** ile kendi dosyalarını, marker'ları ve teleport bağlantılarını kontrol et.
 4. **Haritadan başlangıç seç** ve haritaya tıkla.
 5. **Haritadan hedef seç** ve haritaya tıkla.
-6. **Rotayı hesapla ve test et**. Turuncu çizgi yürüyüşü, mor kesikli çizgi teleport geçişini gösterir.
+6. **Rotayı hesapla ve test et**. Region NavMesh dosyaları bu aşamada arka planda yüklenir; sonraki hesaplamalarda bellekteki graph kullanılır. Turuncu çizgi yürüyüşü, mor kesikli çizgi teleport geçişini gösterir.
 7. **Bot komut dosyası (.rbs) dışa aktar** ile OasisBot'un kullandığı move / teleport komut biçimini al.
 8. İstersen şehir döngüsü / satın alma / gitme adımlarını ekleyip senaryoyu doğrula ve JSON olarak kaydet.
 
