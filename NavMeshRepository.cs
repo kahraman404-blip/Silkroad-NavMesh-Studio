@@ -240,8 +240,11 @@ internal sealed class NavMeshRepository
 
         if (!allowed.Contains(endRegion))
         {
-            // Keep endpoint neighborhoods available so the planner can provide a
-            // precise snap/route diagnostic if the index has no corridor entry.
+            // Do not fall back to loading the entire connected world component.
+            // Load only the two endpoint neighborhoods and report a route failure
+            // if the index does not describe a corridor between them.
+            allowed.Clear();
+            allowed.Add(startRegion);
             allowed.Add(endRegion);
         }
         else
