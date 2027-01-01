@@ -53,6 +53,7 @@ internal sealed record NavEdge(
     int? TeleportGroup = null, int? SourceTeleportId = null, int? TargetTeleportId = null);
 
 internal sealed record GameCoordinate(double X, double Y, double Z, int Region);
+internal sealed record MapMarker(string Id, string Name, string Kind, GameCoordinate Coordinate);
 internal sealed record SnapResult(NavNode Node, double Distance, PointDto Point);
 internal sealed record RouteResult(
     IReadOnlyList<NavNode> Nodes,
