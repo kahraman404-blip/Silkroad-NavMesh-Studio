@@ -11,6 +11,9 @@ internal sealed class MainForm : Form
     private readonly NumericUpDown[] _end = new NumericUpDown[4];
     private readonly Label _status = new();
     private readonly Label _stats = new();
+    private readonly NumericUpDown _maxConnector = new();
+    private readonly NumericUpDown _teleportPenalty = new();
+    private readonly ListBox _routeSteps = new();
     private readonly ComboBox _actionType = new();
     private readonly TextBox _actionName = new();
     private readonly NumericUpDown _quantity = new();
@@ -92,8 +95,19 @@ internal sealed class MainForm : Form
         AddLabel(side, "Hedef · X / Y / Z / Region", 9);
         AddCoordinateInputs(side, _end);
         AddButton(side, "Haritadan hedef seç", () => StartPicking(false));
+        var routeSettings = new FlowLayoutPanel { Width = 350, Height = 34, WrapContents = false };
+        routeSettings.Controls.Add(new Label { Text = "Snap", Width = 42, TextAlign = ContentAlignment.MiddleLeft });
+        _maxConnector.Minimum = 5; _maxConnector.Maximum = 500; _maxConnector.Value = 80; _maxConnector.Width = 65;
+        routeSettings.Controls.Add(_maxConnector);
+        routeSettings.Controls.Add(new Label { Text = "Teleport", Width = 62, TextAlign = ContentAlignment.MiddleCenter });
+        _teleportPenalty.Minimum = 1; _teleportPenalty.Maximum = 1000; _teleportPenalty.Value = 100; _teleportPenalty.Width = 70;
+        routeSettings.Controls.Add(_teleportPenalty);
+        side.Controls.Add(routeSettings);
         AddButton(side, "ROTAYI HESAPLA VE TEST ET", CalculateRoute, true);
         AddButton(side, "Rota JSON dışa aktar", ExportRoute);
+        AddLabel(side, "ROTA ADIMLARI", 10, true);
+        _routeSteps.Width = 340; _routeSteps.Height = 130;
+        side.Controls.Add(_routeSteps);
         AddButton(side, "Haritayı sığdır", () => _map.Fit());
 
         AddDivider(side);
@@ -257,8 +271,22 @@ internal sealed class MainForm : Form
             if (!_repository.IsLoaded) throw new InvalidOperationException("Önce NavMesh verisini yükleyin.");
             var start = ReadCoordinate(_start);
             var end = ReadCoordinate(_end);
-            _lastRoute = new RoutePlanner(_repository).Find(start, end);
+            var planner = new RoutePlanner(_repository)
+            {
+                MaxConnectorDistance = (double)_maxConnector.Value,
+                TeleportPenalty = (double)_teleportPenalty.Value
+            };
+            _lastRoute = planner.Find(start, end);
             _map.SetEndpoints(start, end);
+            _routeSteps.Items.Clear();
+            for (int i = 0; i < _lastRoute.Edges.Count; i++)
+            {
+                var edge = _lastRoute.Edges[i];
+                string detail = edge.Type == "teleport"
+                    ? $"TELEPORT {edge.TeleportGroup}:{edge.SourceTeleportId}>{edge.TargetTeleportId} · NPC {edge.Npc ?? "?"} · hedef {edge.Dest}"
+                    : $"WALK {edge.From} -> {edge.To} · {edge.Cost:0.0}";
+                _routeSteps.Items.Add($"{i + 1:000}  {detail}");
+            }
             _map.SetRoute(_lastRoute.Edges);
             _stats.Text = $"ROTA HESAPLANDI\nDüğüm: {_lastRoute.Nodes.Count:N0}\nKenar: {_lastRoute.Edges.Count:N0}\nYürüme: {_lastRoute.WalkDistance:0.0}\nTeleport: {_lastRoute.TeleportCount}\nToplam maliyet: {_lastRoute.TotalCost:0.0}\nBaşlangıç snap: {_lastRoute.StartSnap:0.0}\nHedef snap: {_lastRoute.EndSnap:0.0}";
             SetStatus("Rota bulundu ve harita üzerinde gösterildi.");
@@ -267,6 +295,7 @@ internal sealed class MainForm : Form
         catch (Exception ex)
         {
             _lastRoute = null;
+            _routeSteps.Items.Clear();
             _map.SetRoute([]);
             SetStatus("Rota bulunamadı: " + ex.Message);
             _testLog.Items.Add("[ROUTE ERROR] " + ex.Message);
