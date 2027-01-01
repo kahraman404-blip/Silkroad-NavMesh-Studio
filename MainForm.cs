@@ -77,6 +77,7 @@ internal sealed class MainForm : Form
         _stats.Text = "Henüz veri yüklenmedi.";
         side.Controls.Add(_stats);
         AddButton(side, "Veri / bağlantı denetimi", RunDiagnostics);
+        AddButton(side, "OTOMATİK SİSTEM TESTLERİ", async () => await RunSelfTests(), true);
         var layerRow = new FlowLayoutPanel { Width = 350, Height = 28, WrapContents = false };
         var npcLayer = new CheckBox { Text = "NPC", AutoSize = true, ForeColor = Color.DeepSkyBlue };
         var tpLayer = new CheckBox { Text = "Teleport", AutoSize = true, Checked = true, ForeColor = Color.MediumPurple };
@@ -353,6 +354,22 @@ internal sealed class MainForm : Form
                 inventory[parts[0]] = count;
         }
         return inventory;
+    }
+
+    private async Task RunSelfTests()
+    {
+        _testLog.Items.Clear();
+        SetStatus("Otomatik testler çalıştırılıyor...");
+        UseWaitCursor = true;
+        try
+        {
+            var results = await SelfTestRunner.RunAsync();
+            foreach (string result in results) _testLog.Items.Add(result);
+            SetStatus(results.Any(x => x.StartsWith("[FAIL]", StringComparison.Ordinal))
+                ? "Otomatik test başarısız."
+                : "Otomatik testler başarılı.");
+        }
+        finally { UseWaitCursor = false; }
     }
 
     private void RunDiagnostics()
