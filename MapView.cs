@@ -8,6 +8,7 @@ internal sealed class MapView : Control
     private IReadOnlyList<MapMarker> _npcMarkers = [];
     private IReadOnlyList<MapMarker> _teleportMarkers = [];
     private IReadOnlyList<MapMarker> _objectMarkers = [];
+    public bool ShowNavMesh { get; set; }
     public bool ShowNpcMarkers { get; set; }
     public bool ShowTeleportMarkers { get; set; } = true;
     public bool ShowObjectMarkers { get; set; }
@@ -228,7 +229,7 @@ internal sealed class MapView : Control
 
     private void DrawNavMesh(Graphics g)
     {
-        if (_nodes.Count == 0) return;
+        if (!ShowNavMesh || _nodes.Count == 0) return;
         using var polygonPen = new Pen(Color.FromArgb(120, 58, 176, 164), 1);
         using var fill = new SolidBrush(Color.FromArgb(22, 65, 190, 170));
         foreach (var node in _nodes.Values)
