@@ -11,6 +11,8 @@ internal sealed class MapView : Control
     private PointF _offset;
     private bool _dragging;
     private Point _last;
+    private Point _mouseDown;
+    private bool _moved;
     private bool _fitted;
     public Action<GameCoordinate>? MapPointSelected { get; set; }
     public bool PickingStart { get; set; }
@@ -89,6 +91,8 @@ internal sealed class MapView : Control
         {
             _dragging = true;
             _last = e.Location;
+            _mouseDown = e.Location;
+            _moved = false;
             Capture = true;
         }
     }
@@ -97,6 +101,7 @@ internal sealed class MapView : Control
     {
         base.OnMouseMove(e);
         if (!_dragging) return;
+        if (Math.Abs(e.X - _mouseDown.X) > 3 || Math.Abs(e.Y - _mouseDown.Y) > 3) _moved = true;
         _offset.X += e.X - _last.X;
         _offset.Y += e.Y - _last.Y;
         _last = e.Location;
@@ -109,7 +114,7 @@ internal sealed class MapView : Control
         if (!_dragging) return;
         _dragging = false;
         Capture = false;
-        if (e.Button == MouseButtons.Left && Math.Abs(e.X - _last.X) < 3 && Math.Abs(e.Y - _last.Y) < 3 && MapPointSelected is not null)
+        if (e.Button == MouseButtons.Left && !_moved && MapPointSelected is not null)
         {
             try { MapPointSelected(MapProjection.MapToGame(FromScreen(e.Location))); }
             catch { }
@@ -162,6 +167,8 @@ internal sealed class MapView : Control
         foreach (var node in _nodes.Values)
         {
             if (node.Vertices.Count < 3) continue;
+            var center = ToScreen(MapProjection.NodeToMap(node));
+            if (center.X < -180 || center.X > Width + 180 || center.Y < -180 || center.Y > Height + 180) continue;
             var points = node.Vertices.Select(v => ToScreen(LocalToMap(node.Region, v.X, v.Y))).ToArray();
             if (points.Length < 3) continue;
             var bounds = Bounds(points);
