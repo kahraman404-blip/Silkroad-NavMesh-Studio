@@ -321,8 +321,6 @@ internal sealed class MainForm : Form
             SetStatus("Yalnızca rota için gerekli region verileri arka planda yükleniyor...");
             var progress = new Progress<string>(message => _status.Text = message);
             await Task.Run(async () => await _repository.LoadForRouteAsync(_dataPath.Text, start, end, progress));
-            _map.SetData(_repository.Nodes); // Yalnızca seçilen rota koridorunun düğümleri belleğe alınır.
-
             var planner = new RoutePlanner(_repository)
             {
                 MaxConnectorDistance = (double)_maxConnector.Value,
@@ -330,6 +328,8 @@ internal sealed class MainForm : Form
             };
             SetStatus("Rota graph üzerinde hesaplanıyor...");
             _lastRoute = await Task.Run(() => planner.Find(start, end));
+            _repository.KeepRouteOnly(_lastRoute);
+            _map.SetData(_repository.Nodes);
             _map.SetEndpoints(start, end);
             _routeSteps.Items.Clear();
             for (int i = 0; i < _lastRoute.Instructions.Count; i++)
@@ -347,6 +347,8 @@ internal sealed class MainForm : Form
         }
         catch (Exception ex)
         {
+            _repository.ClearLoadedRegions();
+            _map.SetData(new Dictionary<string, NavNode>());
             _lastRoute = null;
             _routeSteps.Items.Clear();
             _map.SetRoute([]);
