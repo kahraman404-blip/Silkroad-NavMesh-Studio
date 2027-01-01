@@ -120,7 +120,8 @@ internal sealed class MainForm : Form
         side.Controls.Add(routeSettings);
         AddButton(side, "ROTAYI HESAPLA VE TEST ET", CalculateRoute, true);
         AddButton(side, "Rota JSON dışa aktar", ExportRoute);
-        AddLabel(side, "ROTA ADIMLARI", 10, true);
+        AddButton(side, "Bot komut dosyası (.rbs) dışa aktar", ExportBotScript);
+        AddLabel(side, "BOT ROTA ADIMLARI", 10, true);
         _routeSteps.Width = 340; _routeSteps.Height = 130;
         side.Controls.Add(_routeSteps);
         AddButton(side, "Haritayı sığdır", () => _map.Fit());
@@ -324,12 +325,12 @@ internal sealed class MainForm : Form
             _lastRoute = planner.Find(start, end);
             _map.SetEndpoints(start, end);
             _routeSteps.Items.Clear();
-            for (int i = 0; i < _lastRoute.Edges.Count; i++)
+            for (int i = 0; i < _lastRoute.Instructions.Count; i++)
             {
-                var edge = _lastRoute.Edges[i];
-                string detail = edge.Type == "teleport"
-                    ? $"TELEPORT {edge.TeleportGroup}:{edge.SourceTeleportId}>{edge.TargetTeleportId} · NPC {edge.Npc ?? "?"} · hedef {edge.Dest}"
-                    : $"WALK {edge.From} -> {edge.To} · {edge.Cost:0.0}";
+                var instruction = _lastRoute.Instructions[i];
+                string detail = instruction.Type == "teleport"
+                    ? $"TELEPORT · NPC {instruction.Npc ?? "?"} · hedef {instruction.Dest}"
+                    : $"MOVE · X {instruction.Target!.X:0.##} Y {instruction.Target.Y:0.##} Z {instruction.Target.Z:0.##} R {instruction.Target.Region} · {instruction.Distance:0.0}m";
                 _routeSteps.Items.Add($"{i + 1:000}  {detail}");
             }
             _map.SetRoute(_lastRoute.Edges);
@@ -444,10 +445,39 @@ internal sealed class MainForm : Form
             _lastRoute.WalkDistance, _lastRoute.TeleportCount, _lastRoute.TotalCost,
             SnapStart = _lastRoute.StartSnap, SnapEnd = _lastRoute.EndSnap,
             Points = _lastRoute.Nodes.Select(n => new { n.Id, n.Region, n.X, n.Y, n.Height }),
-            Edges = _lastRoute.Edges.Select(e => new { e.From, e.To, e.Type, e.Npc, e.Dest, e.Cost, e.TeleportGroup, e.SourceTeleportId, e.TargetTeleportId })
+            Edges = _lastRoute.Edges.Select(e => new { e.From, e.To, e.Type, e.Npc, e.Dest, e.Cost, e.TeleportGroup, e.SourceTeleportId, e.TargetTeleportId }),
+            Instructions = _lastRoute.Instructions
         };
         File.WriteAllText(dialog.FileName, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
         SetStatus("Rota test raporu JSON olarak kaydedildi.");
+    }
+
+    private void ExportBotScript()
+    {
+        if (_lastRoute is null) { SetStatus("Dışa aktarılacak rota yok."); return; }
+        using var dialog = new SaveFileDialog { Filter = "OasisBot rota komutu|*.rbs", FileName = "navmesh-route-test.rbs" };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+        var lines = new List<string>();
+        foreach (var instruction in _lastRoute.Instructions)
+        {
+            if (instruction.Type == "teleport")
+            {
+                if (string.IsNullOrWhiteSpace(instruction.Npc) || !instruction.Dest.HasValue)
+                    throw new InvalidOperationException("NPC veya hedef ID bilgisi eksik teleport komutu dışa aktarılamaz.");
+                lines.Add($"teleport {instruction.Npc} {instruction.Dest.Value}");
+                continue;
+            }
+
+            if (instruction.Target is null) continue;
+            var p = instruction.Target;
+            int regionX = p.Region & 255;
+            int regionY = (p.Region >> 8) & 255;
+            lines.Add(FormattableString.Invariant($"move {p.X:0.###} {p.Y:0.###} {p.Z:0.###} {regionX} {regionY}"));
+        }
+
+        File.WriteAllLines(dialog.FileName, lines);
+        SetStatus($"Bot rota komut dosyası kaydedildi · {lines.Count} komut. Çalıştırmadan önce bot verisiyle karşılaştırın.");
     }
 
     private void ExportScenario()
