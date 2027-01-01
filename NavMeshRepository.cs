@@ -202,7 +202,6 @@ internal sealed class NavMeshRepository
 
             string code = ReadString(item, "code");
             string npc = ReadString(item, "objectCode");
-            if (string.IsNullOrWhiteSpace(npc)) npc = code;
             string name = ReadString(item, "name");
             points[$"{group}:{id}"] = (group, id, region, code, npc, name, nearest.Node.Id);
         }
@@ -215,7 +214,8 @@ internal sealed class NavMeshRepository
             int targetId = ReadInt(link, "targetId");
             string sourceKey = $"{group}:{sourceId}";
             string targetKey = $"{group}:{targetId}";
-            if (!points.TryGetValue(sourceKey, out var source) || !points.TryGetValue(targetKey, out var target))
+            if (!points.TryGetValue(sourceKey, out var source) || !points.TryGetValue(targetKey, out var target) ||
+                string.IsNullOrWhiteSpace(source.Npc))
             {
                 UnresolvedTeleportLinkCount++;
                 continue;
