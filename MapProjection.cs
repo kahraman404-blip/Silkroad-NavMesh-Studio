@@ -36,10 +36,8 @@ internal static class MapProjection
         int sy = (int)Math.Floor(worldY / 192.0) + 92;
         int xLocal = (int)Math.Round((worldX - (sx - 135) * 192.0) * 10.0, MidpointRounding.AwayFromZero);
         int yLocal = (int)Math.Round((worldY - (sy - 92) * 192.0) * 10.0, MidpointRounding.AwayFromZero);
-        if (xLocal < 0) { sx--; xLocal += 1920; }
-        if (xLocal >= 1920) { sx++; xLocal -= 1920; }
-        if (yLocal < 0) { sy--; yLocal += 1920; }
-        if (yLocal >= 1920) { sy++; yLocal -= 1920; }
+        // Keep a rounded 1920 offset in the current sector, matching the game map
+        // coordinate conversion at exact sector boundaries.
         int region = ((sy & 255) << 8) | (sx & 255);
         return new GameCoordinate(xLocal, yLocal, 0, region);
     }
