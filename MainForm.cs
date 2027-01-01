@@ -16,6 +16,7 @@ internal sealed class MainForm : Form
     private readonly NumericUpDown _quantity = new();
     private readonly CheckBox _onlyIfMissing = new();
     private readonly NumericUpDown _waitMs = new();
+    private readonly TextBox _inventoryText = new();
     private readonly ListBox _actions = new();
     private readonly ListBox _testLog = new();
     private readonly TestScenario _scenario = new();
@@ -117,6 +118,13 @@ internal sealed class MainForm : Form
         _onlyIfMissing.AutoSize = true;
         _onlyIfMissing.Checked = true;
         side.Controls.Add(_onlyIfMissing);
+        AddLabel(side, "Test başlangıç envanteri (Ürün=Adet)", 9);
+        _inventoryText.Width = 340;
+        _inventoryText.Height = 64;
+        _inventoryText.Multiline = true;
+        _inventoryText.ScrollBars = ScrollBars.Vertical;
+        _inventoryText.PlaceholderText = "HP Potion=50\nMP Potion=20";
+        side.Controls.Add(_inventoryText);
         AddButton(side, "Görevi senaryoya ekle", AddScenarioAction);
         _actions.Width = 340; _actions.Height = 125;
         side.Controls.Add(_actions);
@@ -272,7 +280,7 @@ internal sealed class MainForm : Form
         {
             Type = type,
             Name = _actionName.Text.Trim(),
-            Target = type is TestActionType.MoveTo or TestActionType.UseTeleport ? ReadCoordinate(_end) : null,
+            Target = type is TestActionType.MoveTo or TestActionType.VisitNpc or TestActionType.UseTeleport ? ReadCoordinate(_end) : null,
             ItemName = type == TestActionType.BuyItem ? _actionName.Text.Trim() : null,
             Quantity = (int)_quantity.Value,
             OnlyIfMissing = _onlyIfMissing.Checked,
@@ -305,6 +313,19 @@ internal sealed class MainForm : Form
         }
     }
 
+    private Dictionary<string, int> ParseInventory()
+    {
+        var inventory = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (string line in _inventoryText.Lines)
+        {
+            string[] parts = line.Split(['=', ':'], 2, StringSplitOptions.TrimEntries);
+            if (parts.Length != 2 || string.IsNullOrWhiteSpace(parts[0])) continue;
+            if (int.TryParse(parts[1], out int count) && count >= 0)
+                inventory[parts[0]] = count;
+        }
+        return inventory;
+    }
+
     private void RunDiagnostics()
     {
         _testLog.Items.Clear();
@@ -316,7 +337,8 @@ internal sealed class MainForm : Form
     private void ValidateScenario()
     {
         _testLog.Items.Clear();
-        foreach (var entry in new ScenarioSimulator().Validate(_scenario))
+        var inventory = ParseInventory();
+        foreach (var entry in new ScenarioSimulator().Validate(_scenario, inventory))
             _testLog.Items.Add($"[{entry.Level}] {entry.Message}");
         SetStatus("Senaryo doğrulama tamamlandı. Bu simülasyon gerçek oyun içi işlem yürütmez.");
     }
