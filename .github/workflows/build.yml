@@ -17,3 +17,13 @@ jobs:
         run: dotnet restore SilkroadNavMeshStudio.sln
       - name: Build
         run: dotnet build SilkroadNavMeshStudio.sln --configuration Release --no-restore
+      - name: Publish Windows x64
+        if: github.event_name == 'push'
+        run: dotnet publish SilkroadNavMeshStudio.csproj --configuration Release --runtime win-x64 --self-contained false -p:PublishSingleFile=true
+      - name: Upload Windows x64 artifact
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SilkroadNavMeshStudio-win-x64
+          path: bin/Release/net8.0-windows/win-x64/publish/
+          if-no-files-found: error
