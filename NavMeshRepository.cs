@@ -215,7 +215,7 @@ internal sealed class NavMeshRepository
             string sourceKey = $"{group}:{sourceId}";
             string targetKey = $"{group}:{targetId}";
             if (!points.TryGetValue(sourceKey, out var source) || !points.TryGetValue(targetKey, out var target) ||
-                string.IsNullOrWhiteSpace(source.Npc))
+                source.NodeId == target.NodeId || string.IsNullOrWhiteSpace(source.Npc))
             {
                 UnresolvedTeleportLinkCount++;
                 continue;
