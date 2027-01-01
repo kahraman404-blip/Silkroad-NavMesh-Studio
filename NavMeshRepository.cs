@@ -31,6 +31,33 @@ internal sealed class NavMeshRepository
 
     public bool IndexLoaded { get; private set; }
 
+    public void KeepRouteOnly(RouteResult route)
+    {
+        var keep = route.Nodes.Select(node => node.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (string id in _nodes.Keys.Where(id => !keep.Contains(id)).ToArray())
+            _nodes.Remove(id);
+        _outgoing.Clear();
+        _byRegion.Clear();
+        foreach (var node in _nodes.Values)
+        {
+            if (!_byRegion.TryGetValue(node.Region, out var list))
+                _byRegion[node.Region] = list = [];
+            list.Add(node);
+        }
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
+    }
+
+    public void ClearLoadedRegions()
+    {
+        _nodes.Clear();
+        _outgoing.Clear();
+        _byRegion.Clear();
+        EdgeCount = 0;
+        TeleportLinkCount = 0;
+        UnresolvedTeleportLinkCount = 0;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
+    }
+
     public async Task LoadIndexAsync(string root, IProgress<string>? progress = null, CancellationToken cancellationToken = default)
     {
         if (!Directory.Exists(root))
