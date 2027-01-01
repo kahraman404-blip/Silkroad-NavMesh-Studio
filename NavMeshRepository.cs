@@ -15,12 +15,18 @@ internal sealed class NavMeshRepository
     private readonly Dictionary<string, List<NavEdge>> _outgoing = new(StringComparer.Ordinal);
     private readonly Dictionary<int, List<NavNode>> _byRegion = [];
     private readonly Dictionary<int, HashSet<int>> _regionLinks = [];
+    private readonly List<MapMarker> _npcMarkers = [];
+    private readonly List<MapMarker> _teleportMarkers = [];
+    private readonly List<MapMarker> _objectMarkers = [];
     public IReadOnlyDictionary<string, NavNode> Nodes => _nodes;
     public IReadOnlyDictionary<string, List<NavEdge>> Outgoing => _outgoing;
     public int EdgeCount { get; private set; }
     public int RegionCount { get; private set; }
     public int TeleportLinkCount { get; private set; }
     public int UnresolvedTeleportLinkCount { get; private set; }
+    public IReadOnlyList<MapMarker> NpcMarkers => _npcMarkers;
+    public IReadOnlyList<MapMarker> TeleportMarkers => _teleportMarkers;
+    public IReadOnlyList<MapMarker> ObjectMarkers => _objectMarkers;
     public bool IsLoaded => _nodes.Count > 0;
 
     public async Task LoadAsync(string root, IProgress<string>? progress = null, CancellationToken cancellationToken = default)
@@ -46,6 +52,9 @@ internal sealed class NavMeshRepository
         EdgeCount = 0;
         TeleportLinkCount = 0;
         UnresolvedTeleportLinkCount = 0;
+        _npcMarkers.Clear();
+        _teleportMarkers.Clear();
+        _objectMarkers.Clear();
         RegionCount = index.Regions.Distinct().Count();
 
         foreach (var pair in index.Links)
@@ -115,9 +124,42 @@ internal sealed class NavMeshRepository
         progress?.Report($"Tamamlandı · {_nodes.Count:N0} node · {EdgeCount:N0} edge · {TeleportLinkCount:N0} teleport link");
     }
 
+    private static void LoadMarkers(string path, string kind, List<MapMarker> target)
+    {
+        if (!File.Exists(path)) return;
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        if (document.RootElement.ValueKind != JsonValueKind.Array) return;
+        foreach (var item in document.RootElement.EnumerateArray())
+        {
+            int region = ReadInt(item, "region") & 65535;
+            double x = ReadDouble(item, "x");
+            double y = ReadDouble(item, "y");
+            double z = ReadDouble(item, "z");
+            string id = kind switch
+            {
+                "npc" => ReadInt(item, "id").ToString(System.Globalization.CultureInfo.InvariantCulture),
+                "teleport" => $"{ReadInt(item, "group")}:{ReadInt(item, "id")}",
+                _ => ReadString(item, "objectId")
+            };
+            string name = kind switch
+            {
+                "npc" => $"NPC {id} · {ReadString(item, "zoneName")}",
+                "teleport" => $"{ReadString(item, "name")} · {ReadString(item, "code")}",
+                _ => ReadString(item, "name")
+            };
+            if (string.IsNullOrWhiteSpace(name)) name = $"{kind} {id}";
+            if (string.IsNullOrWhiteSpace(id)) continue;
+            target.Add(new MapMarker(id, name, kind, new GameCoordinate(x, y, z, region)));
+        }
+    }
+
     private void LoadMediaTeleportLinks(string root)
     {
         string media = Path.Combine(root, "Media");
+        LoadMarkers(Path.Combine(media, "npcpositions.json"), "npc", _npcMarkers);
+        LoadMarkers(Path.Combine(media, "teleports.json"), "teleport", _teleportMarkers);
+        LoadMarkers(Path.Combine(media, "objectpositions.json"), "object", _objectMarkers);
+
         string teleportPath = Path.Combine(media, "teleports.json");
         string linksPath = Path.Combine(media, "teleportlinks.json");
         if (!File.Exists(teleportPath) || !File.Exists(linksPath)) return;
