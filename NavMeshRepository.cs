@@ -115,7 +115,6 @@ internal sealed class NavMeshRepository
         if (!Directory.Exists(regionsPath))
             throw new DirectoryNotFoundException("Regions klasörü bulunamadı: " + regionsPath);
 
-        var pendingEdges = new List<EdgeDto>();
         int loadedRegions = 0;
         var regionsToLoad = index.Regions.Distinct()
             .Where(region => regionFilter is null || regionFilter.Contains(region))
@@ -155,14 +154,28 @@ internal sealed class NavMeshRepository
                 list.Add(node);
             }
 
-            if (data.Edges is not null) pendingEdges.AddRange(data.Edges);
             loadedRegions++;
             progress?.Report($"Region {region} yüklendi ({loadedRegions}/{regionsToLoad.Length}) · {_nodes.Count:N0} node");
         }
 
-        foreach (var edge in pendingEdges)
+        // Edge kayıtlarını ayrı bir ikinci geçişte işle. Bütün region edge DTO'larını
+        // aynı anda RAM'de tutmak büyük veri setlerinde bellek tüketimini katlıyordu.
+        foreach (int region in regionsToLoad)
         {
-            if (string.IsNullOrWhiteSpace(edge.From) || string.IsNullOrWhiteSpace(edge.To)) continue;
+            cancellationToken.ThrowIfCancellationRequested();
+            string path = Path.Combine(regionsPath, region + ".json.gz");
+            if (!File.Exists(path)) path = Path.Combine(regionsPath, region + ".json");
+            await using var file = File.OpenRead(path);
+            await using Stream content = path.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)
+                ? new GZipStream(file, CompressionMode.Decompress)
+                : file;
+            var data = await JsonSerializer.DeserializeAsync<RegionDto>(content, JsonOptions, cancellationToken)
+                ?? throw new InvalidDataException($"Region JSON okunamadı: {region}");
+            if (data.Edges is null) continue;
+
+            foreach (var edge in data.Edges)
+            {
+                if (string.IsNullOrWhiteSpace(edge.From) || string.IsNullOrWhiteSpace(edge.To)) continue;
             if (!_nodes.TryGetValue(edge.From, out var from) || !_nodes.TryGetValue(edge.To, out var to)) continue;
 
             bool declaredTeleport = string.Equals(edge.Type, "teleport", StringComparison.OrdinalIgnoreCase);
