@@ -49,7 +49,8 @@ internal sealed record NavNode(
 
 internal sealed record NavEdge(
     string From, string To, string Type, string? Npc, int? Dest,
-    IReadOnlyList<PointDto> Line, double Cost);
+    IReadOnlyList<PointDto> Line, double Cost,
+    int? TeleportGroup = null, int? SourceTeleportId = null, int? TargetTeleportId = null);
 
 internal sealed record GameCoordinate(double X, double Y, double Z, int Region);
 internal sealed record SnapResult(NavNode Node, double Distance, PointDto Point);
