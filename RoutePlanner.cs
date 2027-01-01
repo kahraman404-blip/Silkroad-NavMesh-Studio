@@ -1,31 +1,62 @@
 namespace SilkroadNavMeshStudio;
 
+// Mirrors the bot's multi-source Dijkstra policy: up to 64 nearby nodes at either
+// endpoint, 80-unit connectors, bidirectional walk edges, directed teleport links,
+// and a 100-unit teleport execution penalty.
 internal sealed class RoutePlanner(NavMeshRepository repository)
 {
-    public double TeleportPenalty { get; set; } = 35.0;
+    public double MaxConnectorDistance { get; set; } = 80.0;
+    public int MaxEndpointCandidates { get; set; } = 64;
+    public double TeleportPenalty { get; set; } = 100.0;
 
-    public RouteResult Find(GameCoordinate start, GameCoordinate end, double maxSnap = 30)
+    public RouteResult Find(GameCoordinate start, GameCoordinate end)
     {
-        var from = repository.FindNearest(start, maxSnap);
-        var to = repository.FindNearest(end, maxSnap);
-        var distance = new Dictionary<string, double>(StringComparer.Ordinal) { [from.Node.Id] = 0 };
+        var starts = repository.GetNearbyNodeCandidates(start, MaxConnectorDistance, MaxEndpointCandidates);
+        var ends = repository.GetNearbyNodeCandidates(end, MaxConnectorDistance, MaxEndpointCandidates);
+        if (starts.Count == 0)
+            throw new InvalidOperationException($"Başlangıç region {start.Region} çevresinde {MaxConnectorDistance:0} birim içinde NavMesh düğümü yok.");
+        if (ends.Count == 0)
+            throw new InvalidOperationException($"Hedef region {end.Region} çevresinde {MaxConnectorDistance:0} birim içinde NavMesh düğümü yok.");
+
+        var endIds = ends.Select(x => x.Node.Id).ToHashSet(StringComparer.Ordinal);
+        var distance = new Dictionary<string, double>(StringComparer.Ordinal);
         var previous = new Dictionary<string, NavEdge>(StringComparer.Ordinal);
         var queue = new PriorityQueue<string, double>();
-        queue.Enqueue(from.Node.Id, 0);
-        var visited = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var candidate in starts)
+        {
+            if (distance.TryGetValue(candidate.Node.Id, out double known) && known <= candidate.Distance) continue;
+            distance[candidate.Node.Id] = candidate.Distance;
+            queue.Enqueue(candidate.Node.Id, candidate.Distance);
+        }
+
+        string? bestEnd = null;
+        double bestTotal = double.PositiveInfinity;
+        double bestEndConnector = 0;
 
         while (queue.TryDequeue(out string? current, out double queuedCost))
         {
-            if (current is null || visited.Contains(current)) continue;
-            if (!distance.TryGetValue(current, out double bestKnown) || queuedCost > bestKnown + 1e-9) continue;
-            visited.Add(current);
-            if (current == to.Node.Id) break;
-            if (!repository.Outgoing.TryGetValue(current, out var edges)) continue;
+            if (current is null || !distance.TryGetValue(current, out double currentCost) || queuedCost > currentCost + 1e-9)
+                continue;
+            if (currentCost >= bestTotal) continue;
 
+            if (endIds.Contains(current) && repository.Nodes.TryGetValue(current, out var endNode))
+            {
+                double connector = DistanceToCoordinate(endNode, end);
+                double finalCost = currentCost + connector;
+                if (finalCost < bestTotal)
+                {
+                    bestTotal = finalCost;
+                    bestEnd = current;
+                    bestEndConnector = connector;
+                }
+            }
+
+            if (!repository.Outgoing.TryGetValue(current, out var edges)) continue;
             foreach (var edge in edges)
             {
-                double edgeCost = edge.Type == "teleport" ? Math.Max(0.01, TeleportPenalty) : edge.Cost;
-                double next = bestKnown + edgeCost;
+                double weight = edge.Type == "teleport" ? TeleportPenalty : edge.Cost;
+                double next = currentCost + weight;
                 if (distance.TryGetValue(edge.To, out double old) && next >= old - 1e-9) continue;
                 distance[edge.To] = next;
                 previous[edge.To] = edge;
@@ -33,27 +64,37 @@ internal sealed class RoutePlanner(NavMeshRepository repository)
             }
         }
 
-        if (!distance.TryGetValue(to.Node.Id, out double totalCost))
-            throw new InvalidOperationException("Rota bulunamadı. Başlangıç ve hedef arasında yönlü walk/teleport bağlantısı yok.");
+        if (bestEnd is null)
+            throw new InvalidOperationException("Rota bulunamadı. Yönlü teleport bağlantıları ve yürünebilir graph zinciri hedefe ulaşmıyor.");
 
         var routeEdges = new List<NavEdge>();
-        string cursor = to.Node.Id;
-        while (cursor != from.Node.Id)
+        string cursor = bestEnd;
+        while (previous.TryGetValue(cursor, out var edge))
         {
-            if (!previous.TryGetValue(cursor, out var edge))
-                throw new InvalidOperationException("Rota geri izleme sırasında bağlantı koptu.");
             routeEdges.Add(edge);
             cursor = edge.From;
         }
         routeEdges.Reverse();
 
-        var routeNodes = new List<NavNode> { from.Node };
-        foreach (var edge in routeEdges)
-            if (repository.Nodes.TryGetValue(edge.To, out var node))
+        if (!repository.Nodes.TryGetValue(cursor, out var startNode))
+            throw new InvalidOperationException("Rota başlangıç düğümü graph içinde bulunamadı.");
+
+        var routeNodes = new List<NavNode> { startNode };
+        foreach (var step in routeEdges)
+            if (repository.Nodes.TryGetValue(step.To, out var node))
                 routeNodes.Add(node);
 
-        double walk = routeEdges.Where(e => e.Type == "walk").Sum(e => e.Cost);
-        int teleports = routeEdges.Count(e => e.Type == "teleport");
-        return new RouteResult(routeNodes, routeEdges, walk, teleports, from.Distance, to.Distance, totalCost);
+        double startConnector = DistanceToCoordinate(startNode, start);
+        double walkDistance = startConnector + bestEndConnector +
+            routeEdges.Where(x => x.Type == "walk").Sum(x => x.Cost);
+        int teleportCount = routeEdges.Count(x => x.Type == "teleport");
+        return new RouteResult(routeNodes, routeEdges, walkDistance, teleportCount,
+            startConnector, bestEndConnector, bestTotal);
+    }
+
+    private static double DistanceToCoordinate(NavNode node, GameCoordinate coordinate)
+    {
+        var target = NavMeshRepository.ToWorld(coordinate);
+        return Math.Sqrt(Math.Pow(node.X - target.X, 2) + Math.Pow(node.Y - target.Y, 2));
     }
 }
