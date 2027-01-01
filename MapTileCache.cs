@@ -10,20 +10,24 @@ internal sealed class MapTileCache : IDisposable
     private readonly ConcurrentDictionary<string, byte> _pending = new();
     private bool _disposed;
 
-    public Bitmap? Get(int zoom, int x, int y, Action invalidate)
+    public Bitmap? Get(int zoom, int x, int y, string? dungeonTileName, Action invalidate)
     {
-        string key = $"{zoom}/{x}x{y}";
+        string layer = dungeonTileName ?? "world";
+        string key = $"{layer}/{zoom}/{x}x{y}";
         if (_tiles.TryGetValue(key, out var bitmap)) return bitmap;
         if (_pending.TryAdd(key, 0))
-            _ = LoadAsync(key, zoom, x, y, invalidate);
+            _ = LoadAsync(key, zoom, x, y, dungeonTileName, invalidate);
         return null;
     }
 
-    private async Task LoadAsync(string key, int zoom, int x, int y, Action invalidate)
+    private async Task LoadAsync(string key, int zoom, int x, int y, string? dungeonTileName, Action invalidate)
     {
         try
         {
-            using var response = await Client.GetAsync($"{Host}{zoom}/{x}x{y}.jpg");
+            string relative = dungeonTileName is null
+                ? $"{zoom}/{x}x{y}.jpg"
+                : $"d/{zoom}/{dungeonTileName}_{x}x{y}.jpg";
+            using var response = await Client.GetAsync(Host + relative);
             if (!response.IsSuccessStatusCode) return;
             await using var stream = await response.Content.ReadAsStreamAsync();
             using var source = new Bitmap(stream);
