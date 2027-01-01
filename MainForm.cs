@@ -70,6 +70,16 @@ internal sealed class MainForm : Form
         _stats.MaximumSize = new Size(345, 0);
         _stats.Text = "Henüz veri yüklenmedi.";
         side.Controls.Add(_stats);
+        AddButton(side, "Veri / bağlantı denetimi", RunDiagnostics);
+        var layerRow = new FlowLayoutPanel { Width = 350, Height = 28, WrapContents = false };
+        var npcLayer = new CheckBox { Text = "NPC", AutoSize = true, ForeColor = Color.DeepSkyBlue };
+        var tpLayer = new CheckBox { Text = "Teleport", AutoSize = true, Checked = true, ForeColor = Color.MediumPurple };
+        var objectLayer = new CheckBox { Text = "Objeler", AutoSize = true, ForeColor = Color.Khaki };
+        npcLayer.CheckedChanged += (_, _) => { _map.ShowNpcMarkers = npcLayer.Checked; _map.Invalidate(); };
+        tpLayer.CheckedChanged += (_, _) => { _map.ShowTeleportMarkers = tpLayer.Checked; _map.Invalidate(); };
+        objectLayer.CheckedChanged += (_, _) => { _map.ShowObjectMarkers = objectLayer.Checked; _map.Invalidate(); };
+        layerRow.Controls.AddRange([npcLayer, tpLayer, objectLayer]);
+        side.Controls.Add(layerRow);
 
         AddDivider(side);
         AddLabel(side, "ROTA TESTİ", 13, true);
@@ -180,7 +190,8 @@ internal sealed class MainForm : Form
             var progress = new Progress<string>(s => _status.Text = s);
             await _repository.LoadAsync(_dataPath.Text, progress);
             _map.SetData(_repository.Nodes);
-            _stats.Text = $"VERİ HAZIR\nRegion: {_repository.RegionCount:N0}\nNode: {_repository.Nodes.Count:N0}\nEdge: {_repository.EdgeCount:N0}\n\nHaritadan başlangıç ve hedef seçebilirsiniz.";
+            _map.SetMarkers(_repository.NpcMarkers, _repository.TeleportMarkers, _repository.ObjectMarkers);
+            _stats.Text = $"VERİ HAZIR\nRegion: {_repository.RegionCount:N0}\nNode: {_repository.Nodes.Count:N0}\nEdge: {_repository.EdgeCount:N0}\nTeleport: {_repository.TeleportLinkCount:N0}\nNPC: {_repository.NpcMarkers.Count:N0}\n\nHaritadan başlangıç ve hedef seçebilirsiniz.";
             SetStatus("NavMesh verisi yüklendi.");
         }
         catch (Exception ex) { SetStatus("Veri yükleme hatası: " + ex.Message); }
@@ -282,6 +293,14 @@ internal sealed class MainForm : Form
         }
     }
 
+    private void RunDiagnostics()
+    {
+        _testLog.Items.Clear();
+        foreach (string line in DataDiagnostics.Run(_repository, _dataPath.Text))
+            _testLog.Items.Add(line);
+        SetStatus("Veri ve graph denetimi tamamlandı.");
+    }
+
     private void ValidateScenario()
     {
         _testLog.Items.Clear();
@@ -301,7 +320,7 @@ internal sealed class MainForm : Form
             _lastRoute.WalkDistance, _lastRoute.TeleportCount, _lastRoute.TotalCost,
             SnapStart = _lastRoute.StartSnap, SnapEnd = _lastRoute.EndSnap,
             Points = _lastRoute.Nodes.Select(n => new { n.Id, n.Region, n.X, n.Y, n.Height }),
-            Edges = _lastRoute.Edges.Select(e => new { e.From, e.To, e.Type, e.Npc, e.Dest, e.Cost })
+            Edges = _lastRoute.Edges.Select(e => new { e.From, e.To, e.Type, e.Npc, e.Dest, e.Cost, e.TeleportGroup, e.SourceTeleportId, e.TargetTeleportId })
         };
         File.WriteAllText(dialog.FileName, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
         SetStatus("Rota test raporu JSON olarak kaydedildi.");
