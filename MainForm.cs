@@ -118,7 +118,7 @@ internal sealed class MainForm : Form
         _teleportPenalty.Minimum = 1; _teleportPenalty.Maximum = 1000; _teleportPenalty.Value = 100; _teleportPenalty.Width = 70;
         routeSettings.Controls.Add(_teleportPenalty);
         side.Controls.Add(routeSettings);
-        AddButton(side, "ROTAYI HESAPLA VE TEST ET", CalculateRoute, true);
+        AddButton(side, "ROTAYI HESAPLA VE TEST ET", async () => await CalculateRouteAsync(), true);
         AddButton(side, "Rota JSON dışa aktar", ExportRoute);
         AddButton(side, "Bot komut dosyası (.rbs) dışa aktar", ExportBotScript);
         AddLabel(side, "BOT ROTA ADIMLARI", 10, true);
@@ -255,14 +255,14 @@ internal sealed class MainForm : Form
     {
         try
         {
-            SetStatus("NavMesh dosyaları yükleniyor...");
+            SetStatus("Index yükleniyor...");
             UseWaitCursor = true;
             var progress = new Progress<string>(s => _status.Text = s);
-            await _repository.LoadAsync(_dataPath.Text, progress);
-            _map.SetData(_repository.Nodes);
+            await _repository.LoadIndexAsync(_dataPath.Text, progress);
+            _map.SetData(new Dictionary<string, NavNode>());
             _map.SetMarkers(_repository.NpcMarkers, _repository.TeleportMarkers, _repository.ObjectMarkers);
             _stats.Text = $"VERİ HAZIR\nRegion: {_repository.RegionCount:N0}\nNode: {_repository.Nodes.Count:N0}\nEdge: {_repository.EdgeCount:N0}\nTeleport: {_repository.TeleportLinkCount:N0}\nNPC: {_repository.NpcMarkers.Count:N0}\n\nHaritadan başlangıç ve hedef seçebilirsiniz.";
-            SetStatus("NavMesh verisi yüklendi.");
+            SetStatus("Index yüklendi. NavMesh dosyaları rota hesaplanana kadar kapalı.");
         }
         catch (Exception ex) { SetStatus("Veri yükleme hatası: " + ex.Message); }
         finally { UseWaitCursor = false; }
@@ -310,19 +310,29 @@ internal sealed class MainForm : Form
         SetStatus($"Koordinat seçildi · Region {coordinate.Region} · X {coordinate.X:0} · Y {coordinate.Y:0}");
     }
 
-    private void CalculateRoute()
+    private async Task CalculateRouteAsync()
     {
         try
         {
-            if (!_repository.IsLoaded) throw new InvalidOperationException("Önce NavMesh verisini yükleyin.");
+            if (!_repository.IndexLoaded) throw new InvalidOperationException("Önce index.json dosyasını yükleyin.");
             var start = ReadCoordinate(_start);
             var end = ReadCoordinate(_end);
+            if (!_repository.IsLoaded)
+            {
+                UseWaitCursor = true;
+                SetStatus("NavMesh region verileri arka planda yükleniyor...");
+                var progress = new Progress<string>(message => _status.Text = message);
+                await Task.Run(async () => await _repository.LoadAsync(_dataPath.Text, progress));
+                _map.SetData(_repository.Nodes); // Rota çizimi için bellekte tutulur; polygon katmanı kapalıdır.
+            }
+
             var planner = new RoutePlanner(_repository)
             {
                 MaxConnectorDistance = (double)_maxConnector.Value,
                 TeleportPenalty = (double)_teleportPenalty.Value
             };
-            _lastRoute = planner.Find(start, end);
+            SetStatus("Rota graph üzerinde hesaplanıyor...");
+            _lastRoute = await Task.Run(() => planner.Find(start, end));
             _map.SetEndpoints(start, end);
             _routeSteps.Items.Clear();
             for (int i = 0; i < _lastRoute.Instructions.Count; i++)
@@ -346,6 +356,7 @@ internal sealed class MainForm : Form
             SetStatus("Rota bulunamadı: " + ex.Message);
             _testLog.Items.Add("[ROUTE ERROR] " + ex.Message);
         }
+        finally { UseWaitCursor = false; }
     }
 
     private void AddScenarioAction()
