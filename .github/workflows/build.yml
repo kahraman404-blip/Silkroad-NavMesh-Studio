@@ -18,7 +18,7 @@ jobs:
       - name: Build
         run: dotnet build SilkroadNavMeshStudio.sln --configuration Release --no-restore
       - name: Run automated self-tests
-        run: .\\bin\\Release\\net8.0-windows\\SilkroadNavMeshStudio.exe --self-test
+        run: .\bin\Release\net8.0-windows\SilkroadNavMeshStudio.exe --self-test
       - name: Publish Windows x64
         if: github.event_name == 'push'
         run: dotnet publish SilkroadNavMeshStudio.csproj --configuration Release --runtime win-x64 --self-contained false -p:PublishSingleFile=true
