@@ -22,6 +22,7 @@ internal sealed class MapView : Control
     private bool _fitted;
     public Action<GameCoordinate>? MapPointSelected { get; set; }
     public bool PickingStart { get; set; }
+    public bool PickingTarget { get; set; }
 
     public MapView()
     {
@@ -149,9 +150,12 @@ internal sealed class MapView : Control
         DrawRoute(g);
         DrawEndpoints(g);
 
-        string hint = PickingStart ? "HARİTAYA TIKLA: BAŞLANGIÇ NOKTASI" : "HARİTA: Sürükle = kaydır | Tekerlek = yakınlaştır";
+        string hint = PickingStart ? "HARİTAYA TIKLA: BAŞLANGIÇ NOKTASI" :
+            PickingTarget ? "HARİTAYA TIKLA: HEDEF NOKTASI" :
+            "HARİTA: Sürükle = kaydır | Tekerlek = yakınlaştır";
+        Color hintColor = PickingStart ? Color.LightGreen : PickingTarget ? Color.Orange : Color.Gainsboro;
         TextRenderer.DrawText(g, hint, new Font("Segoe UI", 9, FontStyle.Bold), new Point(14, 12),
-            PickingStart ? Color.LightGreen : Color.Gainsboro, Color.FromArgb(180, 20, 25, 32));
+            hintColor, Color.FromArgb(180, 20, 25, 32));
     }
 
     private void DrawTiles(Graphics g)
