@@ -74,7 +74,10 @@ internal static class SelfTestRunner
             var reverse = planner.Find(end, start);
             if (reverse.TeleportCount != 0 || reverse.Edges.Count != 2)
                 throw new InvalidOperationException("Teleport yönlülüğü testi başarısız; ters yönde olmayan link kullanıldı.");
+            if (reverse.Instructions.Any(step => step.Type == "move" && step.Distance > 35.001))
+                throw new InvalidOperationException("Bot move segment sınırı testi başarısız.");
             results.Add("[PASS] Ters yön için olmayan teleport linki kullanılmıyor.");
+            results.Add("[PASS] Bot rota komutları 35 birimlik hareket segmentlerine bölünüyor.");
 
             var world = NavMeshRepository.ToWorld(start);
             var mapPoint = new MapPoint(91 + world.Y / 192.0, 135 + world.X / 192.0);
