@@ -17,6 +17,8 @@ Silkroad Online için OasisBot'tan bağımsız NavMesh / hareket / şehir görev
 - 80 birim bağlantı mesafesi, 64 aday ve 100 birim teleport maliyetini bot davranışıyla eşleme
 - Rota raporu ve görev senaryosu JSON dışa aktarma
 - Veri / graph / koordinat dönüşümü tanılama
+- Sentetik GZip veri kümesiyle otomatik rota, yönlü teleport, koordinat ve koşullu alışveriş self-testleri
+- GitHub Actions üzerinden Windows x64 publish artifact
 - Şehir döngüsü, gitme, satın alma, teleport ve bekleme adımlarından test senaryosu oluşturma
 
 ## Veri klasörü
@@ -54,11 +56,12 @@ dotnet run --project SilkroadNavMeshStudio.csproj
 ## Test akışı
 
 1. Data/NavData klasörünü seçip **Verileri yükle**.
-2. **Veri / bağlantı denetimi** ile dosyaları, marker'ları, teleport bağlantılarını ve koordinat dönüşümünü kontrol et.
-3. **Haritadan başlangıç seç** ve haritaya tıkla.
-4. **Haritadan hedef seç** ve haritaya tıkla.
-5. **Rotayı hesapla ve test et**. Turuncu çizgi yürüyüşü, mor kesikli çizgi teleport geçişini gösterir.
-6. İstersen şehir döngüsü / satın alma / gitme adımlarını ekleyip senaryoyu doğrula ve JSON olarak kaydet.
+2. **Otomatik sistem testleri** ile uygulamanın GZip okuyucu, rota algoritması, teleport yönü ve koordinat dönüşümü testlerini çalıştır.
+3. **Veri / bağlantı denetimi** ile kendi dosyalarını, marker'ları ve teleport bağlantılarını kontrol et.
+4. **Haritadan başlangıç seç** ve haritaya tıkla.
+5. **Haritadan hedef seç** ve haritaya tıkla.
+6. **Rotayı hesapla ve test et**. Turuncu çizgi yürüyüşü, mor kesikli çizgi teleport geçişini gösterir.
+7. İstersen şehir döngüsü / satın alma / gitme adımlarını ekleyip senaryoyu doğrula ve JSON olarak kaydet.
 
 ## Önemli sınırlar
 
@@ -67,3 +70,7 @@ dotnet run --project SilkroadNavMeshStudio.csproj
 - Görev senaryosu şu an yapısal simülasyondur; oyun istemcisine bağlanıp NPC ile konuşmaz, eşya satın almaz veya gerçek karakter hareket ettirmez.
 - NPC hizmet türleri / mağaza envanteri ve alışveriş koşulları, botun mevcut veri/ayar yapısıyla eşleştirildikten sonra gerçek rota görevlerine bağlanacaktır.
 - Rota motoru botun mevcut multi-source Dijkstra ve teleport-link davranışını temel alır; web reposunun rota motoru kullanılmaz.
+
+## Windows uygulamasını indirme
+
+GitHub Actions tamamlandığında son başarılı Build çalışmasının **SilkroadNavMeshStudio-win-x64** artifact dosyasını Actions sayfasından indirebilirsiniz. Kaynak ZIP: https://github.com/kahraman404-blip/Silkroad-NavMesh-Studio/archive/refs/heads/main.zip
