@@ -80,7 +80,7 @@ internal sealed class MainForm : Form
         AddButton(side, "Veri / bağlantı denetimi", RunDiagnostics);
         AddButton(side, "OTOMATİK SİSTEM TESTLERİ", async () => await RunSelfTests(), true);
         var layerRow = new FlowLayoutPanel { Width = 350, Height = 28, WrapContents = false };
-        var npcLayer = new CheckBox { Text = "NPC", AutoSize = true, ForeColor = Color.DeepSkyBlue };
+        var npcLayer = new CheckBox { Text = "NPC", AutoSize = true, Checked = true, ForeColor = Color.DeepSkyBlue };
         var tpLayer = new CheckBox { Text = "Teleport", AutoSize = true, Checked = true, ForeColor = Color.MediumPurple };
         var objectLayer = new CheckBox { Text = "Objeler", AutoSize = true, ForeColor = Color.Khaki };
         npcLayer.CheckedChanged += (_, _) => { _map.ShowNpcMarkers = npcLayer.Checked; _map.Invalidate(); };
