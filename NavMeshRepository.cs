@@ -35,6 +35,7 @@ internal sealed class NavMeshRepository
 
         _nodes.Clear();
         _outgoing.Clear();
+        _pendingEdges.Clear();
         _byRegion.Clear();
         EdgeCount = 0;
         RegionCount = index.Regions.Count;
@@ -186,5 +187,5 @@ internal sealed class NavMeshRepository
     }
 
     private static double Distance(NavNode a, NavNode b) =>
-        Math.Hypot(a.X - b.X, a.Y - b.Y, (a.Height - b.Height) * 0.35);
+        Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2) + Math.Pow((a.Height - b.Height) * 0.35, 2));
 }
