@@ -5,6 +5,12 @@ internal sealed class MapView : Control
     private readonly MapTileCache _tileCache = new();
     private IReadOnlyDictionary<string, NavNode> _nodes = new Dictionary<string, NavNode>();
     private IReadOnlyList<NavEdge> _route = [];
+    private IReadOnlyList<MapMarker> _npcMarkers = [];
+    private IReadOnlyList<MapMarker> _teleportMarkers = [];
+    private IReadOnlyList<MapMarker> _objectMarkers = [];
+    public bool ShowNpcMarkers { get; set; }
+    public bool ShowTeleportMarkers { get; set; } = true;
+    public bool ShowObjectMarkers { get; set; }
     private GameCoordinate? _start;
     private GameCoordinate? _end;
     private int _zoom = 2;
@@ -37,6 +43,14 @@ internal sealed class MapView : Control
     public void SetRoute(IReadOnlyList<NavEdge> edges)
     {
         _route = edges;
+        Invalidate();
+    }
+
+    public void SetMarkers(IReadOnlyList<MapMarker> npcs, IReadOnlyList<MapMarker> teleports, IReadOnlyList<MapMarker> objects)
+    {
+        _npcMarkers = npcs;
+        _teleportMarkers = teleports;
+        _objectMarkers = objects;
         Invalidate();
     }
 
@@ -129,6 +143,9 @@ internal sealed class MapView : Control
         g.Clear(BackColor);
         DrawTiles(g);
         DrawNavMesh(g);
+        DrawMarkers(g, _objectMarkers, Color.Khaki, 3, false, ShowObjectMarkers);
+        DrawMarkers(g, _npcMarkers, Color.DeepSkyBlue, 2, false, ShowNpcMarkers);
+        DrawMarkers(g, _teleportMarkers, Color.MediumPurple, 5, true, ShowTeleportMarkers);
         DrawRoute(g);
         DrawEndpoints(g);
 
@@ -175,6 +192,24 @@ internal sealed class MapView : Control
             if (!ClientRectangle.IntersectsWith(Rectangle.Ceiling(bounds))) continue;
             g.FillPolygon(fill, points);
             g.DrawPolygon(polygonPen, points);
+        }
+    }
+
+    private void DrawMarkers(Graphics g, IReadOnlyList<MapMarker> markers, Color color, int radius, bool labels, bool visible)
+    {
+        if (!visible || markers.Count == 0) return;
+        using var brush = new SolidBrush(color);
+        using var outline = new Pen(Color.FromArgb(210, 15, 20, 27), 1);
+        foreach (var marker in markers)
+        {
+            if ((marker.Coordinate.Region & 65535) > 32767) continue;
+            var world = NavMeshRepository.ToWorld(marker.Coordinate);
+            var p = ToScreen(new MapPoint(91 + world.Y / 192.0, 135 + world.X / 192.0));
+            if (p.X < -20 || p.X > Width + 20 || p.Y < -20 || p.Y > Height + 20) continue;
+            g.FillEllipse(brush, p.X - radius, p.Y - radius, radius * 2, radius * 2);
+            g.DrawEllipse(outline, p.X - radius, p.Y - radius, radius * 2, radius * 2);
+            if (labels && _zoom >= 5)
+                TextRenderer.DrawText(g, marker.Name, Font, new Point((int)p.X + 7, (int)p.Y - 8), color);
         }
     }
 
