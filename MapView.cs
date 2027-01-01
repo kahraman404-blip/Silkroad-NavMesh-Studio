@@ -169,7 +169,7 @@ internal sealed class MapView : Control
             if (node.Vertices.Count < 3) continue;
             var center = ToScreen(MapProjection.NodeToMap(node));
             if (center.X < -180 || center.X > Width + 180 || center.Y < -180 || center.Y > Height + 180) continue;
-            var points = node.Vertices.Select(v => ToScreen(LocalToMap(node.Region, v.X, v.Y))).ToArray();
+            var points = node.Vertices.Select(v => ToScreen(new MapPoint(91 + v.Y / 192.0, 135 + v.X / 192.0))).ToArray();
             if (points.Length < 3) continue;
             var bounds = Bounds(points);
             if (!ClientRectangle.IntersectsWith(Rectangle.Ceiling(bounds))) continue;
@@ -208,16 +208,6 @@ internal sealed class MapView : Control
         g.FillEllipse(brush, p.X - 7, p.Y - 7, 14, 14);
         g.DrawEllipse(pen, p.X - 7, p.Y - 7, 14, 14);
         TextRenderer.DrawText(g, label, Font, new Point((int)p.X + 10, (int)p.Y - 9), color);
-    }
-
-    private static MapPoint LocalToMap(int region, double x, double y)
-    {
-        int r = region & 65535;
-        if (r > 32767) return new MapPoint(127 + y / 1920.0, 128 + x / 1920.0);
-        int sx = r & 255, sy = (r >> 8) & 255;
-        double worldX = (sx - 135) * 192.0 + x / 10.0;
-        double worldY = (sy - 92) * 192.0 + y / 10.0;
-        return new MapPoint(91 + worldY / 192.0, 135 + worldX / 192.0);
     }
 
     private static RectangleF Bounds(PointF[] points)
