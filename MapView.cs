@@ -233,6 +233,11 @@ internal sealed class MapView : Control
         using var fill = new SolidBrush(Color.FromArgb(22, 65, 190, 170));
         foreach (var node in _nodes.Values)
         {
+            if (_dungeonRegion.HasValue)
+            {
+                if ((node.Region & 65535) != _dungeonRegion.Value) continue;
+            }
+            else if ((node.Region & 65535) > 32767) continue;
             if (node.Vertices.Count < 3) continue;
             var center = ToScreen(MapProjection.NodeToMap(node));
             if (center.X < -180 || center.X > Width + 180 || center.Y < -180 || center.Y > Height + 180) continue;
@@ -274,6 +279,11 @@ internal sealed class MapView : Control
         foreach (var edge in _route)
         {
             if (!_nodes.TryGetValue(edge.From, out var from) || !_nodes.TryGetValue(edge.To, out var to)) continue;
+            if (_dungeonRegion.HasValue)
+            {
+                if ((from.Region & 65535) != _dungeonRegion.Value || (to.Region & 65535) != _dungeonRegion.Value) continue;
+            }
+            else if ((from.Region & 65535) > 32767 || (to.Region & 65535) > 32767) continue;
             var a = ToScreen(MapProjection.NodeToMap(from));
             var b = ToScreen(MapProjection.NodeToMap(to));
             g.DrawLine(edge.Type == "teleport" ? teleportPen : walkPen, a, b);
