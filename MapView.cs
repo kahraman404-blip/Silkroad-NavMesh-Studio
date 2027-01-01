@@ -2,18 +2,23 @@ namespace SilkroadNavMeshStudio;
 
 internal sealed class MapView : Control
 {
+    private readonly MapTileCache _tileCache = new();
     private IReadOnlyDictionary<string, NavNode> _nodes = new Dictionary<string, NavNode>();
     private IReadOnlyList<NavEdge> _route = [];
-    private readonly HashSet<string> _routeIds = new(StringComparer.Ordinal);
-    private double _minX, _minY, _scale = 1;
+    private GameCoordinate? _start;
+    private GameCoordinate? _end;
+    private int _zoom = 2;
     private PointF _offset;
     private bool _dragging;
     private Point _last;
+    private bool _fitted;
+    public Action<GameCoordinate>? MapPointSelected { get; set; }
+    public bool PickingStart { get; set; }
 
     public MapView()
     {
         DoubleBuffered = true;
-        BackColor = Color.FromArgb(22, 27, 35);
+        BackColor = Color.FromArgb(18, 23, 31);
         ForeColor = Color.Gainsboro;
         Dock = DockStyle.Fill;
         SetStyle(ControlStyles.ResizeRedraw | ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint, true);
@@ -30,56 +35,85 @@ internal sealed class MapView : Control
     public void SetRoute(IReadOnlyList<NavEdge> edges)
     {
         _route = edges;
-        _routeIds.Clear();
-        foreach (var e in edges) { _routeIds.Add(e.From); _routeIds.Add(e.To); }
+        Invalidate();
+    }
+
+    public void SetEndpoints(GameCoordinate? start, GameCoordinate? end)
+    {
+        _start = start;
+        _end = end;
         Invalidate();
     }
 
     public void Fit()
     {
-        if (_nodes.Count == 0 || Width < 10 || Height < 10) return;
-        _minX = _nodes.Values.Min(n => n.X);
-        _minY = _nodes.Values.Min(n => n.Y);
-        double maxX = _nodes.Values.Max(n => n.X), maxY = _nodes.Values.Max(n => n.Y);
-        double w = Math.Max(1, maxX - _minX), h = Math.Max(1, maxY - _minY);
-        _scale = Math.Min((Width - 50) / w, (Height - 50) / h);
-        _scale = Math.Clamp(_scale, 0.0001, 10);
-        _offset = new PointF((float)((Width - w * _scale) / 2), (float)((Height - h * _scale) / 2));
+        if (Width < 10 || Height < 10) return;
+        _zoom = Math.Clamp((int)Math.Floor(Math.Log2(Math.Max(1, Math.Min(Width, Height) / 256.0))), 0, 8);
+        var center = MapProjection.ToPixel(new MapPoint(91, 135), _zoom);
+        _offset = new PointF(Width / 2f - center.X, Height / 2f - center.Y);
+        _fitted = true;
         Invalidate();
     }
 
-    private PointF Screen(double x, double y) => new(
-        (float)((x - _minX) * _scale + _offset.X),
-        (float)(Height - ((y - _minY) * _scale + _offset.Y)));
+    private PointF ToScreen(MapPoint point)
+    {
+        var pixel = MapProjection.ToPixel(point, _zoom);
+        return new PointF(pixel.X + _offset.X, pixel.Y + _offset.Y);
+    }
+
+    private MapPoint FromScreen(PointF point) =>
+        MapProjection.FromPixel(new PointF(point.X - _offset.X, point.Y - _offset.Y), _zoom);
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        if (!_fitted) Fit();
+    }
 
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
-        double old = _scale;
-        _scale = Math.Clamp(_scale * (e.Delta > 0 ? 1.2 : 1 / 1.2), 0.00005, 100);
-        _offset.X = (float)(e.X - (e.X - _offset.X) * _scale / old);
-        _offset.Y = (float)(e.Y - (e.Y - _offset.Y) * _scale / old);
+        int next = Math.Clamp(_zoom + (e.Delta > 0 ? 1 : -1), 0, 9);
+        if (next == _zoom) return;
+        var mapPoint = FromScreen(e.Location);
+        _zoom = next;
+        var pixel = MapProjection.ToPixel(mapPoint, _zoom);
+        _offset = new PointF(e.X - pixel.X, e.Y - pixel.Y);
         Invalidate();
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
-        if (e.Button == MouseButtons.Left) { _dragging = true; _last = e.Location; Capture = true; }
+        if (e.Button == MouseButtons.Left)
+        {
+            _dragging = true;
+            _last = e.Location;
+            Capture = true;
+        }
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
         if (!_dragging) return;
-        _offset.X += e.X - _last.X; _offset.Y += e.Y - _last.Y; _last = e.Location;
+        _offset.X += e.X - _last.X;
+        _offset.Y += e.Y - _last.Y;
+        _last = e.Location;
         Invalidate();
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
-        _dragging = false; Capture = false;
+        if (!_dragging) return;
+        _dragging = false;
+        Capture = false;
+        if (e.Button == MouseButtons.Left && Math.Abs(e.X - _last.X) < 3 && Math.Abs(e.Y - _last.Y) < 3 && MapPointSelected is not null)
+        {
+            try { MapPointSelected(MapProjection.MapToGame(FromScreen(e.Location))); }
+            catch { }
+        }
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -87,39 +121,108 @@ internal sealed class MapView : Control
         base.OnPaint(e);
         var g = e.Graphics;
         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        using var grid = new Pen(Color.FromArgb(35, 255, 255, 255));
-        for (int x = 0; x < Width; x += 48) g.DrawLine(grid, x, 0, x, Height);
-        for (int y = 0; y < Height; y += 48) g.DrawLine(grid, 0, y, Width, y);
-        if (_nodes.Count == 0)
-        {
-            TextRenderer.DrawText(g, "NavMesh verisi yüklenmedi", Font, ClientRectangle, ForeColor,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-            return;
-        }
+        g.Clear(BackColor);
+        DrawTiles(g);
+        DrawNavMesh(g);
+        DrawRoute(g);
+        DrawEndpoints(g);
 
-        using var walkPen = new Pen(Color.FromArgb(65, 125, 150), 1);
-        using var teleportPen = new Pen(Color.MediumPurple, 2);
-        using var routePen = new Pen(Color.Orange, 3);
-        foreach (var pair in _nodes)
+        string hint = PickingStart ? "HARİTAYA TIKLA: BAŞLANGIÇ NOKTASI" : "HARİTA: Sürükle = kaydır | Tekerlek = yakınlaştır";
+        TextRenderer.DrawText(g, hint, new Font("Segoe UI", 9, FontStyle.Bold), new Point(14, 12),
+            PickingStart ? Color.LightGreen : Color.Gainsboro, Color.FromArgb(180, 20, 25, 32));
+    }
+
+    private void DrawTiles(Graphics g)
+    {
+        int minTileX = (int)Math.Floor(-_offset.X / 256.0);
+        int maxTileX = (int)Math.Floor((Width - _offset.X) / 256.0);
+        int minTileY = (int)Math.Floor(-_offset.Y / 256.0);
+        int maxTileY = (int)Math.Floor((Height - _offset.Y) / 256.0);
+        for (int x = minTileX; x <= maxTileX; x++)
+        for (int tileY = minTileY; tileY <= maxTileY; tileY++)
         {
-            if (!_nodes.TryGetValue(pair.Key, out var node)) continue;
-            if (node.Vertices.Count >= 3)
+            var rect = new RectangleF(x * 256 + _offset.X, tileY * 256 + _offset.Y, 256, 256);
+            var tile = _tileCache.Get(_zoom, x, -tileY, Invalidate);
+            if (tile is not null) g.DrawImage(tile, rect);
+            else
             {
-                var points = node.Vertices.Select(p => Screen(p.X, p.Y)).ToArray();
-                if (points.Length >= 3) g.DrawPolygon(walkPen, points);
+                using var brush = new SolidBrush(Color.FromArgb(32, 43, 52));
+                g.FillRectangle(brush, rect);
+                using var pen = new Pen(Color.FromArgb(48, 76, 89, 100));
+                g.DrawRectangle(pen, rect.X, rect.Y, rect.Width, rect.Height);
             }
         }
+    }
+
+    private void DrawNavMesh(Graphics g)
+    {
+        if (_nodes.Count == 0) return;
+        using var polygonPen = new Pen(Color.FromArgb(120, 58, 176, 164), 1);
+        using var fill = new SolidBrush(Color.FromArgb(22, 65, 190, 170));
+        foreach (var node in _nodes.Values)
+        {
+            if (node.Vertices.Count < 3) continue;
+            var points = node.Vertices.Select(v => ToScreen(LocalToMap(node.Region, v.X, v.Y))).ToArray();
+            if (points.Length < 3) continue;
+            var bounds = Bounds(points);
+            if (!ClientRectangle.IntersectsWith(Rectangle.Ceiling(bounds))) continue;
+            g.FillPolygon(fill, points);
+            g.DrawPolygon(polygonPen, points);
+        }
+    }
+
+    private void DrawRoute(Graphics g)
+    {
+        using var walkPen = new Pen(Color.Orange, 3);
+        using var teleportPen = new Pen(Color.MediumPurple, 4) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash };
         foreach (var edge in _route)
         {
-            if (!_nodes.TryGetValue(edge.From, out var a) || !_nodes.TryGetValue(edge.To, out var b)) continue;
-            var p1 = Screen(a.X, a.Y); var p2 = Screen(b.X, b.Y);
-            g.DrawLine(edge.Type == "teleport" ? teleportPen : routePen, p1, p2);
+            if (!_nodes.TryGetValue(edge.From, out var from) || !_nodes.TryGetValue(edge.To, out var to)) continue;
+            var a = ToScreen(MapProjection.NodeToMap(from));
+            var b = ToScreen(MapProjection.NodeToMap(to));
+            g.DrawLine(edge.Type == "teleport" ? teleportPen : walkPen, a, b);
         }
-        foreach (var id in _routeIds)
-        {
-            if (!_nodes.TryGetValue(id, out var node)) continue;
-            var p = Screen(node.X, node.Y);
-            g.FillEllipse(Brushes.Orange, p.X - 3, p.Y - 3, 6, 6);
-        }
+    }
+
+    private void DrawEndpoints(Graphics g)
+    {
+        DrawPoint(g, _start, Color.LimeGreen, "BAŞLANGIÇ");
+        DrawPoint(g, _end, Color.OrangeRed, "HEDEF");
+    }
+
+    private void DrawPoint(Graphics g, GameCoordinate? coordinate, Color color, string label)
+    {
+        if (coordinate is null) return;
+        var world = NavMeshRepository.ToWorld(coordinate);
+        var map = new MapPoint(91 + world.Y / 192.0, 135 + world.X / 192.0);
+        var p = ToScreen(map);
+        using var brush = new SolidBrush(color);
+        using var pen = new Pen(Color.White, 2);
+        g.FillEllipse(brush, p.X - 7, p.Y - 7, 14, 14);
+        g.DrawEllipse(pen, p.X - 7, p.Y - 7, 14, 14);
+        TextRenderer.DrawText(g, label, Font, new Point((int)p.X + 10, (int)p.Y - 9), color);
+    }
+
+    private static MapPoint LocalToMap(int region, double x, double y)
+    {
+        int r = region & 65535;
+        if (r > 32767) return new MapPoint(127 + y / 1920.0, 128 + x / 1920.0);
+        int sx = r & 255, sy = (r >> 8) & 255;
+        double worldX = (sx - 135) * 192.0 + x / 10.0;
+        double worldY = (sy - 92) * 192.0 + y / 10.0;
+        return new MapPoint(91 + worldY / 192.0, 135 + worldX / 192.0);
+    }
+
+    private static RectangleF Bounds(PointF[] points)
+    {
+        float minX = points.Min(p => p.X), maxX = points.Max(p => p.X);
+        float minY = points.Min(p => p.Y), maxY = points.Max(p => p.Y);
+        return RectangleF.FromLTRB(minX, minY, maxX, maxY);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _tileCache.Dispose();
+        base.Dispose(disposing);
     }
 }
