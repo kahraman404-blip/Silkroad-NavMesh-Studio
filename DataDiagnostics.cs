@@ -12,8 +12,6 @@ internal static class DataDiagnostics
         int teleport = repository.Outgoing.Values.Sum(list => list.Count(e => e.Type == "teleport"));
         int nodesWithoutOutgoing = repository.Nodes.Keys.Count(id =>
             !repository.Outgoing.TryGetValue(id, out var list) || list.Count == 0);
-        int incomingCount = repository.Outgoing.Values.SelectMany(x => x).GroupBy(x => x.To)
-            .ToDictionary(x => x.Key, x => x.Count()).Count;
         int noIncoming = repository.Nodes.Keys.Count(id =>
             !repository.Outgoing.Values.Any(list => list.Any(edge => edge.To == id)));
 
