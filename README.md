@@ -4,7 +4,8 @@ Silkroad Online için OasisBot'tan bağımsız NavMesh / hareket / şehir görev
 
 ## Şu anki özellikler
 
-- Silkroad dünya haritası: xSROMap tile düzeni ve koordinat dönüşümü
+- Silkroad dünya haritası ve xSROMap tile düzeni
+- Donwhang Cave katları, Qui-Shin B1–B6, Job Temple, Jupiter odaları, Flame Mountain, Cave of Meditation ve Kalia dungeon katmanları
 - Haritayı sürükleyerek kaydırma, fare tekerleğiyle yakınlaştırma
 - Haritadan başlangıç ve hedef noktası seçme
 - NavMesh polygon katmanını harita üstünde gösterme
@@ -66,7 +67,7 @@ dotnet run --project SilkroadNavMeshStudio.csproj
 ## Önemli sınırlar
 
 - Harita tile'ları internetten JellyBitz/xSROMap CDN adresinden alınır; çevrimdışı kullanım için tile cache / yerel tile paketi sonraki aşamada eklenebilir.
-- Dungeon katmanlarının ayrı tile setleri ve Z katı seçimi henüz tamamlanmadı.
+- Donwhang Cave için Z katı seçimi bulunur; GM Room ve Fortress Prison gibi haritası kaynakta bulunmayan özel katmanlar listede yoktur.
 - Görev senaryosu şu an yapısal simülasyondur; oyun istemcisine bağlanıp NPC ile konuşmaz, eşya satın almaz veya gerçek karakter hareket ettirmez.
 - NPC hizmet türleri / mağaza envanteri ve alışveriş koşulları, botun mevcut veri/ayar yapısıyla eşleştirildikten sonra gerçek rota görevlerine bağlanacaktır.
 - Rota motoru botun mevcut multi-source Dijkstra ve teleport-link davranışını temel alır; web reposunun rota motoru kullanılmaz.
