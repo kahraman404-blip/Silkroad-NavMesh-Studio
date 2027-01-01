@@ -111,10 +111,29 @@ internal sealed class NavMeshRepository
         {
             if (string.IsNullOrWhiteSpace(edge.From) || string.IsNullOrWhiteSpace(edge.To)) continue;
             if (!_nodes.TryGetValue(edge.From, out var from) || !_nodes.TryGetValue(edge.To, out var to)) continue;
-            string type = string.Equals(edge.Type, "teleport", StringComparison.OrdinalIgnoreCase) ? "teleport" : "walk";
-            double cost = type == "teleport" ? 35.0 : Distance(from, to);
-            _outgoing[edge.From].Add(new NavEdge(edge.From, edge.To, type, edge.Npc, edge.Dest, edge.Line ?? [], cost));
-            EdgeCount++;
+
+            bool declaredTeleport = string.Equals(edge.Type, "teleport", StringComparison.OrdinalIgnoreCase);
+            bool executableTeleport = declaredTeleport && !string.IsNullOrWhiteSpace(edge.Npc) && edge.Dest.HasValue;
+            if (declaredTeleport && !executableTeleport)
+            {
+                // Bot behavior: incomplete teleport metadata is only a walk seam when
+                // both endpoints are physically adjacent; otherwise discard it.
+                if (Distance(from, to) > 5.0) continue;
+                AddEdge(new NavEdge(edge.From, edge.To, "walk", null, null, edge.Line ?? [], Distance(from, to)));
+                AddEdge(new NavEdge(edge.To, edge.From, "walk", null, null, [], Distance(from, to)));
+                continue;
+            }
+
+            if (executableTeleport)
+            {
+                AddEdge(new NavEdge(edge.From, edge.To, "teleport", edge.Npc, edge.Dest, edge.Line ?? [], 100.0));
+            }
+            else
+            {
+                double cost = Distance(from, to);
+                AddEdge(new NavEdge(edge.From, edge.To, "walk", null, null, edge.Line ?? [], cost));
+                AddEdge(new NavEdge(edge.To, edge.From, "walk", null, null, [], cost));
+            }
         }
 
         if (_nodes.Count == 0)
@@ -225,12 +244,46 @@ internal sealed class NavMeshRepository
         SnapResult? best = null;
         foreach (var node in nodes)
         {
-            var point = ClosestPoint(target, node);
-            double distance = Math.Sqrt(Math.Pow(target.X - point.X, 2) + Math.Pow(target.Y - point.Y, 2));
+            double distance = Distance(target.X, target.Y, node.X, node.Y);
             if (best is null || distance < best.Distance)
-                best = new SnapResult(node, distance, point);
+                best = new SnapResult(node, distance, new PointDto { X = node.X, Y = node.Y });
         }
         return best;
+    }
+
+    public IReadOnlyList<NodeCandidate> GetNearbyNodeCandidates(GameCoordinate coordinate, double maxDistance = 80, int maxCandidates = 64)
+    {
+        var target = ToWorld(coordinate);
+        int region = coordinate.Region & 65535;
+        var allowedRegions = new HashSet<int> { region };
+        if (region <= 32767)
+        {
+            int sx = region & 255, sy = (region >> 8) & 255;
+            for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                int x = sx + dx, y = sy + dy;
+                if (x >= 0 && x <= 255 && y >= 0 && y <= 255)
+                    allowedRegions.Add((y << 8) | x);
+            }
+        }
+
+        return allowedRegions
+            .Where(_byRegion.ContainsKey)
+            .SelectMany(id => _byRegion[id])
+            .Select(node => new NodeCandidate(node, Distance(target.X, target.Y, node.X, node.Y)))
+            .Where(candidate => candidate.Distance <= maxDistance)
+            .OrderBy(candidate => candidate.Distance)
+            .Take(maxCandidates)
+            .ToList();
+    }
+
+    private void AddEdge(NavEdge edge)
+    {
+        if (!_outgoing.TryGetValue(edge.From, out var list))
+            _outgoing[edge.From] = list = [];
+        list.Add(edge);
+        EdgeCount++;
     }
 
     private static int ReadInt(JsonElement element, string name)
@@ -334,6 +387,8 @@ internal sealed class NavMeshRepository
         return best;
     }
 
-    private static double Distance(NavNode a, NavNode b) =>
-        Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2) + Math.Pow((a.Height - b.Height) * 0.35, 2));
+    private static double Distance(NavNode a, NavNode b) => Distance(a.X, a.Y, b.X, b.Y);
+
+    private static double Distance(double x1, double y1, double x2, double y2) =>
+        Math.Sqrt(Math.Pow(x1 - x2, 2) + Math.Pow(y1 - y2, 2));
 }
