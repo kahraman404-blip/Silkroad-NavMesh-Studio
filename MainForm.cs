@@ -6,6 +6,7 @@ internal sealed class MainForm : Form
 {
     private readonly NavMeshRepository _repository = new();
     private readonly MapView _map = new();
+    private readonly ComboBox _mapLayer = new();
     private readonly TextBox _dataPath = new();
     private readonly NumericUpDown[] _start = new NumericUpDown[4];
     private readonly NumericUpDown[] _end = new NumericUpDown[4];
@@ -87,6 +88,19 @@ internal sealed class MainForm : Form
         objectLayer.CheckedChanged += (_, _) => { _map.ShowObjectMarkers = objectLayer.Checked; _map.Invalidate(); };
         layerRow.Controls.AddRange([npcLayer, tpLayer, objectLayer]);
         side.Controls.Add(layerRow);
+        AddLabel(side, "HARİTA KATMANI", 10, true);
+        _mapLayer.Width = 340;
+        _mapLayer.DropDownStyle = ComboBoxStyle.DropDownList;
+        _mapLayer.DisplayMember = nameof(MapLayerOption.Name);
+        _mapLayer.Items.AddRange(CreateMapLayers().Cast<object>().ToArray());
+        _mapLayer.SelectedIndexChanged += (_, _) =>
+        {
+            if (_mapLayer.SelectedItem is not MapLayerOption layer) return;
+            if (layer.Region.HasValue) _map.SetDungeonLayer(layer.Region.Value, layer.Z, layer.TileName!);
+            else _map.SetWorldLayer();
+        };
+        _mapLayer.SelectedIndex = 0;
+        side.Controls.Add(_mapLayer);
 
         AddDivider(side);
         AddLabel(side, "ROTA TESTİ", 13, true);
@@ -153,6 +167,36 @@ internal sealed class MainForm : Form
         _testLog.Height = 180;
         side.Controls.Add(_testLog);
     }
+
+    private static IReadOnlyList<MapLayerOption> CreateMapLayers() =>
+    [
+        new("Dünya Haritası", null, 0, null),
+        new("Donwhang Cave · 1F", 32769, 0, "dh_a01_floor01"),
+        new("Donwhang Cave · 2F", 32769, 115, "dh_a01_floor02"),
+        new("Donwhang Cave · 3F", 32769, 230, "dh_a01_floor03"),
+        new("Donwhang Cave · 4F", 32769, 345, "dh_a01_floor04"),
+        new("Qui-Shin · B1", 32775, 0, "qt_a01_floor01"),
+        new("Qui-Shin · B2", 32774, 0, "qt_a01_floor02"),
+        new("Qui-Shin · B3", 32773, 0, "qt_a01_floor03"),
+        new("Qui-Shin · B4", 32772, 0, "qt_a01_floor04"),
+        new("Qui-Shin · B5", 32771, 0, "qt_a01_floor05"),
+        new("Qui-Shin · B6", 32770, 0, "qt_a01_floor06"),
+        new("Job Temple", 32784, 0, "rn_sd_egypt1_01"),
+        new("Sanctum of Seth", 32783, 0, "rn_sd_egypt1_02"),
+        new("Sanctum of Haroeris", 32782, 0, "rn_sd_egypt1_01"),
+        new("Sanctum of Isis", 32781, 0, "rn_sd_egypt1_01"),
+        new("Sanctum of Anubis", 32780, 0, "rn_sd_egypt1_01"),
+        new("Sanctum of Blue Eye", 32779, 0, "rn_sd_egypt1_01"),
+        new("Cave of Meditation", 32785, 0, "fort_dungeon01"),
+        new("Flame Mountain", 32786, 0, "flame_dungeon01"),
+        new("The Earth's Room", 32787, 0, "rn_jupiter_02"),
+        new("Yuno's Room", 32788, 0, "rn_jupiter_03"),
+        new("Jupiter's Room", 32789, 0, "rn_jupiter_04"),
+        new("Zealots Hideout", 32790, 0, "rn_jupiter_01"),
+        new("Kalia's Hideout", 32793, 0, "RN_ARABIA_FIELD_02_BOSS")
+    ];
+
+    private sealed record MapLayerOption(string Name, int? Region, double Z, string? TileName);
 
     private static void AddLabel(Control parent, string text, int size, bool bold = false) =>
         parent.Controls.Add(new Label
