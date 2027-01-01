@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace SilkroadNavMeshStudio;
@@ -5,23 +6,25 @@ namespace SilkroadNavMeshStudio;
 internal sealed class IndexDto
 {
     public List<int> Regions { get; set; } = [];
+    public Dictionary<string, List<int>> Links { get; set; } = new(StringComparer.Ordinal);
 }
 
 internal sealed class RegionDto
 {
-    public Dictionary<string, NodeDto> Nodes { get; set; } = [];
-    public Dictionary<string, EdgeDto> Edges { get; set; } = [];
+    public Dictionary<string, NodeDto> Nodes { get; set; } = new(StringComparer.Ordinal);
+    public List<EdgeDto> Edges { get; set; } = [];
 }
 
 internal sealed class NodeDto
 {
-    public int Region { get; set; }
+    public int? Region { get; set; }
     public double X { get; set; }
     public double Y { get; set; }
     public double Height { get; set; }
     public string? Kind { get; set; }
     public string? Shape { get; set; }
     public List<PointDto> Vertices { get; set; } = [];
+    public JsonElement? Blockers { get; set; }
 }
 
 internal sealed class PointDto
@@ -42,7 +45,7 @@ internal sealed class EdgeDto
 
 internal sealed record NavNode(
     string Id, int Region, double X, double Y, double Height,
-    string Kind, string Shape, IReadOnlyList<PointDto> Vertices);
+    string Kind, string Shape, IReadOnlyList<PointDto> Vertices, JsonElement? Blockers);
 
 internal sealed record NavEdge(
     string From, string To, string Type, string? Npc, int? Dest,
@@ -56,4 +59,5 @@ internal sealed record RouteResult(
     double WalkDistance,
     int TeleportCount,
     double StartSnap,
-    double EndSnap);
+    double EndSnap,
+    double TotalCost);
