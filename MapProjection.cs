@@ -9,7 +9,7 @@ internal static class MapProjection
     public static MapPoint VertexToMap(int region, PointDto point)
     {
         if ((region & 65535) > 32767)
-            return new MapPoint(127 + point.Y / 1920.0, 128 + point.X / 1920.0);
+            return new MapPoint(127 + point.Y / 192.0, 128 + point.X / 192.0);
         return new MapPoint(91 + point.Y / 192.0, 135 + point.X / 192.0);
     }
 
