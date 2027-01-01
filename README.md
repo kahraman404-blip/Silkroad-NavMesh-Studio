@@ -16,7 +16,8 @@ Silkroad Online için OasisBot'tan bağımsız NavMesh / hareket / şehir görev
 - Media/teleports.json + Media/teleportlinks.json üzerinden (group,id) kimlikli teleport grafı oluşturma
 - Botun çoklu başlangıç/hedef adayı kullanan Dijkstra yaklaşımıyla rota testi
 - 80 birim bağlantı mesafesi, 64 aday ve 100 birim teleport maliyetini bot davranışıyla eşleme
-- Rota raporu ve görev senaryosu JSON dışa aktarma
+- Botun komut biçimine uygun 35 birimlik move segmentleri ve teleport adımları üretme
+- Rota raporu JSON, OasisBot uyumlu .rbs komut dosyası ve görev senaryosu JSON dışa aktarma
 - Veri / graph / koordinat dönüşümü tanılama
 - Sentetik GZip veri kümesiyle otomatik rota, yönlü teleport, koordinat ve koşullu alışveriş self-testleri
 - GitHub Actions üzerinden Windows x64 publish artifact
