@@ -56,9 +56,12 @@ internal sealed record GameCoordinate(double X, double Y, double Z, int Region);
 internal sealed record MapMarker(string Id, string Name, string Kind, GameCoordinate Coordinate);
 internal sealed record SnapResult(NavNode Node, double Distance, PointDto Point);
 internal sealed record NodeCandidate(NavNode Node, double Distance);
+internal sealed record RouteInstruction(string Type, GameCoordinate? Target, string? Npc, int? Dest, double Distance);
+
 internal sealed record RouteResult(
     IReadOnlyList<NavNode> Nodes,
     IReadOnlyList<NavEdge> Edges,
+    IReadOnlyList<RouteInstruction> Instructions,
     double WalkDistance,
     int TeleportCount,
     double StartSnap,
